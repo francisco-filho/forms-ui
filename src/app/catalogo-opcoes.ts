@@ -1,22 +1,17 @@
-import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { map } from 'rxjs';
-import { ConfigService } from './config.service';
+import { TipoOpcoesResumo, TiposOpcoesService } from './tipos-opcoes/tipos-opcoes.service';
 
-interface TipoOpcoesResumo {
-  tipoOpcoesId: string;
-  nome: string;
-}
+type ReferenciaPublica = Pick<TipoOpcoesResumo, 'tipoOpcoesId' | 'nome'>;
 
 type EstadoCatalogo =
   | { status: 'inicial' | 'carregando' | 'falha' }
-  | { status: 'carregado'; tipos: TipoOpcoesResumo[] };
+  | { status: 'carregado'; tipos: ReferenciaPublica[] };
 
 @Injectable()
 export class CatalogoOpcoes {
-  private readonly http = inject(HttpClient);
-  private readonly config = inject(ConfigService);
+  private readonly api = inject(TiposOpcoesService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly estadoAtual = signal<EstadoCatalogo>({ status: 'inicial' });
   readonly estado = this.estadoAtual.asReadonly();
@@ -26,8 +21,8 @@ export class CatalogoOpcoes {
     if (status === 'carregando' || status === 'carregado') return;
 
     this.estadoAtual.set({ status: 'carregando' });
-    this.http
-      .get<TipoOpcoesResumo[]>(this.config.apiUrl('/tipos-de-opcoes'), { cache: 'no-store' })
+    this.api
+      .listar()
       .pipe(
         map((resumos) => resumos.map(({ tipoOpcoesId, nome }) => ({ tipoOpcoesId, nome }))),
         takeUntilDestroyed(this.destroyRef),

@@ -1,0 +1,123 @@
+<form [formGroup]="form" (ngSubmit)="enviar()" ngNativeValidate>
+  <fieldset class="space-y-4" aria-label="Definição do Tipo de Opções" [disabled]="salvando()">
+    <div>
+      <label class="question-label" for="nome-tipo">Nome do Tipo de Opções</label>
+      <input
+        class="text-control"
+        id="nome-tipo"
+        formControlName="nome"
+        required
+        [attr.aria-invalid]="pendencias().has('nome') || null"
+        [attr.aria-describedby]="pendencias().has('nome') ? 'erro-nome-tipo' : null"
+      />
+      @if (pendencias().get('nome'); as erro) {
+        <p id="erro-nome-tipo" class="field-error">{{ erro }}</p>
+      }
+    </div>
+    <div>
+      <label class="question-label" for="modo-tipo">Disponibilização</label>
+      <select
+        class="text-control"
+        id="modo-tipo"
+        formControlName="disponibilizacao"
+        [attr.aria-invalid]="pendencias().has('disponibilizacao') || null"
+        [attr.aria-describedby]="pendencias().has('disponibilizacao') ? 'erro-modo-tipo' : null"
+      >
+        <option value="IMEDIATA">{{ modos.IMEDIATA }}</option>
+        <option value="SOB_DEMANDA">{{ modos.SOB_DEMANDA }}</option>
+      </select>
+      @if (pendencias().get('disponibilizacao'); as erro) {
+        <p id="erro-modo-tipo" class="field-error">{{ erro }}</p>
+      }
+    </div>
+    <fieldset
+      [attr.aria-describedby]="pendencias().has('opcoes') ? 'erro-lista-opcoes-tipo' : null"
+    >
+      <legend>Opções em ordem de apresentação</legend>
+      @if (pendencias().get('opcoes'); as erro) {
+        <p id="erro-lista-opcoes-tipo" class="field-error">{{ erro }}</p>
+      }
+      <ol class="space-y-3">
+        @for (opcao of opcoes.controls; track opcao; let i = $index) {
+          @let caminho = 'opcoes[' + i + ']';
+          @let erroOpcao = pendencias().get(caminho) || pendencias().get(caminho + '.id');
+          @let erroRotulo = pendencias().get(caminho + '.rotulo');
+          @let erroClassificacao = pendencias().get(caminho + '.classificacao');
+          <li>
+            <fieldset
+              class="space-y-2 rounded-lg border border-gray-200 p-3"
+              [attr.aria-describedby]="erroOpcao ? 'erro-opcao-tipo-' + i : null"
+            >
+              <legend>Opção {{ i + 1 }}</legend>
+              @if (erroOpcao) {
+                <p class="field-error" [id]="'erro-opcao-tipo-' + i">{{ erroOpcao }}</p>
+              }
+              <div>
+                <label class="question-label" [for]="'rotulo-tipo-' + i"
+                  >Rótulo da opção {{ i + 1 }}</label
+                >
+                <input
+                  class="text-control"
+                  [id]="'rotulo-tipo-' + i"
+                  [formControl]="opcao.controls.rotulo"
+                  required
+                  [attr.aria-invalid]="!!erroRotulo || null"
+                  [attr.aria-describedby]="erroRotulo ? 'erro-rotulo-tipo-' + i : null"
+                />
+                @if (erroRotulo) {
+                  <p class="field-error" [id]="'erro-rotulo-tipo-' + i">{{ erroRotulo }}</p>
+                }
+              </div>
+              <div>
+                <label class="question-label" [for]="'classificacao-tipo-' + i">
+                  Classificação da opção {{ i + 1 }}
+                </label>
+                <select
+                  class="text-control"
+                  [id]="'classificacao-tipo-' + i"
+                  [formControl]="opcao.controls.classificacao"
+                  [attr.aria-invalid]="!!erroClassificacao || null"
+                  [attr.aria-describedby]="
+                    erroClassificacao ? 'erro-classificacao-tipo-' + i : null
+                  "
+                >
+                  <option value="COMUM">{{ classificacoes.COMUM }}</option>
+                  <option value="NAO_SEI">{{ classificacoes.NAO_SEI }}</option>
+                  <option value="NAO_SE_APLICA">{{ classificacoes.NAO_SE_APLICA }}</option>
+                </select>
+                @if (erroClassificacao) {
+                  <p class="field-error" [id]="'erro-classificacao-tipo-' + i">
+                    {{ erroClassificacao }}
+                  </p>
+                }
+              </div>
+              <div class="flex flex-wrap gap-2">
+                @if (!$first) {
+                  <button class="secondary-button" type="button" (click)="mover(i, i - 1)">
+                    Subir opção {{ i + 1 }}
+                  </button>
+                }
+                @if (!$last) {
+                  <button class="secondary-button" type="button" (click)="mover(i, i + 1)">
+                    Descer opção {{ i + 1 }}
+                  </button>
+                }
+                @if (opcoes.length > 1) {
+                  <button class="secondary-button" type="button" (click)="remover(i)">
+                    Remover opção {{ i + 1 }}
+                  </button>
+                }
+              </div>
+            </fieldset>
+          </li>
+        }
+      </ol>
+      <button class="secondary-button" type="button" (click)="adicionar()">Adicionar opção</button>
+    </fieldset>
+    <button class="submit-button" type="submit">
+      {{
+        salvando() ? 'Salvando…' : definicao() ? 'Salvar nova versão' : 'Cadastrar Tipo de Opções'
+      }}
+    </button>
+  </fieldset>
+</form>

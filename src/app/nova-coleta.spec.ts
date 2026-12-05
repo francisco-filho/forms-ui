@@ -6,6 +6,12 @@ import { NovaColeta } from './nova-coleta';
 const rota = '/api/coletas';
 const rotaCatalogo = '/api/tipos-de-opcoes';
 const tipoPublico = '136eb873-4e56-4865-b9f3-0bb81b285563';
+const resumoPublico = {
+  tipoOpcoesId: tipoPublico,
+  nome: 'Departamentos',
+  disponibilizacao: 'SOB_DEMANDA',
+  versaoId: 'versao-publica',
+};
 const link = 'https://forms.example.test/coletas/teste/distribuicao#fragmento-ficticio';
 
 describe('Criação de Coleta', () => {
@@ -212,7 +218,7 @@ describe('Criação de Coleta', () => {
     const catalogo = http.expectOne({ method: 'GET', url: rotaCatalogo });
     expect(catalogo.request.headers.has('Authorization')).toBe(false);
     expect(catalogo.request.body).toBeNull();
-    catalogo.flush([{ tipoOpcoesId: tipoPublico, nome: 'Departamentos' }]);
+    catalogo.flush([resumoPublico]);
     await fixture.whenStable();
     expect(elemento('select[id$="-tipo-opcoes"]').textContent).toContain('Departamentos');
     expect(pagina.querySelector('input[id$="-opcao-0"]')).toBeNull();
@@ -278,6 +284,60 @@ describe('Criação de Coleta', () => {
     requisicao.flush({ linkPrivado: link }, { status: 201, statusText: 'Created' });
   });
 
+  it('localiza um Tipo pelo nome e vincula somente seu ID em seleção única', async () => {
+    await preencher('#finalidade', 'Preparar a entrega');
+    await adicionarFormulario('Entrega', 'Qual região?');
+    await preencher('select[id$="-tipo"]', 'SELECAO_UNICA');
+    await preencher('input[id$="-opcao-0"]', 'Recepção');
+    await preencher('select[id$="-origem-opcoes"]', 'CATALOGO');
+    const regioes = 'f4faf9af-c8bd-45d1-babf-d7db4d71ea10';
+    http
+      .expectOne({ method: 'GET', url: rotaCatalogo })
+      .flush([resumoPublico, { ...resumoPublico, tipoOpcoesId: regioes, nome: 'Regiões' }]);
+    await fixture.whenStable();
+
+    const busca = 'input[id$="-tipo-opcoes-busca"]';
+    const seletor = 'select[id$="-tipo-opcoes"]';
+    await preencher(busca, 'regioes');
+    expect(elemento(seletor).textContent).toContain('Regiões');
+    expect(elemento(seletor).textContent).not.toContain('Departamentos');
+    await preencher(seletor, regioes);
+    await preencher(busca, 'sem correspondência');
+    expect(pagina.textContent).toContain('Nenhum Tipo de Opções corresponde à busca');
+    expect(elemento<HTMLSelectElement>(seletor).value).toBe(regioes);
+    expect(criar().disabled).toBe(false);
+
+    // O DOM de teste não submete implicitamente; verifique o cancelamento da ação padrão.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    elemento(busca).dispatchEvent(enter);
+    await fixture.whenStable();
+    expect(enter.defaultPrevented).toBe(true);
+    http.expectNone({ method: 'POST', url: rota });
+
+    await acionar('Criar Coleta');
+    const requisicao = http.expectOne({ method: 'POST', url: rota });
+    expect(requisicao.request.headers.has('Authorization')).toBe(false);
+    expect(requisicao.request.body).toEqual({
+      finalidade: 'Preparar a entrega',
+      formularios: [
+        {
+          titulo: 'Entrega',
+          campos: [
+            {
+              rotulo: 'Qual região?',
+              tipo: 'SELECAO_UNICA',
+              obrigatorio: true,
+              apresentacao: 'BOTOES_RADIO',
+              tipoOpcoesId: regioes,
+            },
+          ],
+        },
+      ],
+    });
+    http.expectNone((req) => req.url.startsWith(rotaCatalogo));
+    requisicao.flush({ linkPrivado: link }, { status: 201, statusText: 'Created' });
+  });
+
   it('distingue a falha do catálogo vazio e mantém as opções locais utilizáveis sem vínculo', async () => {
     await preencher('#finalidade', 'Preparar a entrega');
     await adicionarFormulario('Entrega', 'Em qual local?');
@@ -290,7 +350,7 @@ describe('Criação de Coleta', () => {
       'Não foi possível consultar o catálogo',
     );
     expect(pagina.textContent).not.toContain('Não há Tipos de Opções');
-    expect(pagina.querySelector('select[id$="-tipo-opcoes"]')).toBeNull();
+    expect(pagina.querySelector('select[id$="-tipo-opcoes"], input[type="search"]')).toBeNull();
     expect(criar().disabled).toBe(true);
 
     await acionar('Tentar carregar catálogo novamente');

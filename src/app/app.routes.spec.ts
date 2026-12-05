@@ -142,6 +142,81 @@ describe('Collection routes', () => {
     expect(window.location.hash).toBe('#convite%20teste');
   });
 
+  it('uses the published field and version for the invitation after the option type has changed', async () => {
+    const catalogo = '/tipos-de-opcoes/tipo-teste';
+    const convite = '/coletas/coleta-teste/formulario#convite-ficticio';
+    const formularios = '/api/coletas/coleta-teste/formularios';
+    const fixture = await abrirPagina(catalogo);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne({ method: 'GET', url: `/api${catalogo}` }).flush({
+      tipoOpcoesId: 'tipo-teste',
+      versaoId: 'versao-atual',
+      nome: 'Departamentos',
+      disponibilizacao: 'SOB_DEMANDA',
+      opcoes: [{ id: 'opcao-nova', rotulo: 'Compras', classificacao: 'COMUM' }],
+    });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Compras');
+
+    await TestBed.inject(Router).navigateByUrl(convite, { replaceUrl: true });
+    await fixture.whenStable();
+    http.expectOne({ method: 'GET', url: formularios }).flush({
+      coletaId: 'coleta-teste',
+      finalidade: 'Conhecer a equipe',
+      formularios: [
+        {
+          formularioId: 'form-teste',
+          versaoId: 'versao-publicada',
+          formularioConcluido: false,
+          campos: [
+            {
+              id: 'campo-departamento',
+              rotulo: 'Qual é seu departamento?',
+              tipo: 'SELECAO_UNICA',
+              obrigatorio: true,
+              ordem: 1,
+              apresentacao: 'COMBOBOX',
+              disponibilizacao: 'SOB_DEMANDA',
+            },
+          ],
+        },
+      ],
+      participacaoCompleta: false,
+      estadoParticipacao: 'ABERTA',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    } satisfies DefinicaoConvite);
+    const urlOpcoes = `${formularios}/form-teste/campos/campo-departamento/opcoes`;
+    await fixture.whenStable();
+    http.expectNone(urlOpcoes);
+    const seletor = pagina.querySelector('select');
+    if (!seletor) throw new Error('Campo de seleção não encontrado');
+    seletor.dispatchEvent(new Event('focus'));
+    const opcoes = http.expectOne({ method: 'GET', url: urlOpcoes });
+    expect(opcoes.request.headers.get('Authorization')).toBe('Bearer convite-ficticio');
+    opcoes.flush([{ id: 'opcao-publicada', rotulo: 'Suporte', classificacao: 'COMUM' }]);
+    await fixture.whenStable();
+    expect(seletor.textContent).toContain('Suporte');
+    expect(seletor.textContent).not.toContain('Compras');
+
+    seletor.value = 'opcao-publicada';
+    seletor.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    const enviar = pagina.querySelector<HTMLButtonElement>('.submit-button');
+    if (!enviar) throw new Error('Botão de submissão não encontrado');
+    enviar.click();
+    const resposta = http.expectOne({ method: 'POST', url: `${formularios}/form-teste/respostas` });
+    expect(resposta.request.body).toEqual({
+      versaoId: 'versao-publicada',
+      respostas: [{ campoId: 'campo-departamento', opcaoIds: ['opcao-publicada'] }],
+    });
+    resposta.flush(
+      { formularioConcluido: true, participacaoCompleta: true },
+      { status: 201, statusText: 'Created' },
+    );
+    http.expectNone((req) => req.url.startsWith('/api/tipos-de-opcoes'));
+  });
+
   it('does not offer an implicit submit or show a result when pressing Enter in the purpose field', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
     const pagina: HTMLElement = fixture.nativeElement;
