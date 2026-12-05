@@ -1,0 +1,58 @@
+.editor-emails,
+.lista-destinatarios {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item-email {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.item-email input {
+  min-width: 0;
+}
+
+.item-email button {
+  margin-top: 0;
+}
+
+.lista-destinatarios li {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.nota-despacho {
+  margin-bottom: 16px;
+}
+
+.acao-envio {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #edf0ee;
+}
+
+.acao-envio button {
+  margin-top: 10px;
+}
+
+.acao-envio .submit-message:empty {
+  min-height: 0;
+}
+
+.field-error[role='alert']:empty {
+  display: block;
+  margin: 0;
+}
+
+button:disabled,
+fieldset:disabled button {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
