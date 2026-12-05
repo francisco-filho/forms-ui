@@ -1,0 +1,100 @@
+<main class="page-shell">
+  <header class="intro-card">
+    <div class="intro-copy">
+      <span class="eyebrow">Coletas</span>
+      <h1>Distribuição da Coleta</h1>
+      <p>Gerencie os destinatários dos convites desta Coleta pelo link privado.</p>
+    </div>
+  </header>
+
+  @switch (estado()) {
+    @case ('carregando') {
+      <p class="state-banner" role="status">Carregando a distribuição…</p>
+    }
+    @case ('indisponivel') {
+      <p class="state-banner" role="alert">
+        Esta distribuição não está disponível. Verifique o link privado da Coleta.
+      </p>
+    }
+    @case ('erro') {
+      <div class="form-panel single-panel">
+        <p role="alert">Não foi possível consultar a distribuição da Coleta.</p>
+        <button class="secondary-button" type="button" (click)="consultar()">
+          Consultar novamente
+        </button>
+      </div>
+    }
+    @case ('pronta') {
+      <section class="form-panel single-panel" aria-labelledby="destinatarios">
+        <div class="form-heading">
+          <h2 id="destinatarios">Destinatários</h2>
+          @if (emPreparacao()) {
+            <p>Em preparação. Salvar a lista não envia convites.</p>
+          } @else {
+            <p>A tentativa de envio foi iniciada e a lista não pode mais ser alterada.</p>
+          }
+        </div>
+        @if (emPreparacao()) {
+          <form (submit)="salvar($event)" novalidate>
+            <fieldset aria-label="Lista de destinatários" [disabled]="salvando()">
+              <ol class="editor-emails">
+                @for (item of rascunho(); track item.id; let indice = $index) {
+                  <li>
+                    <label class="question-label" [for]="'email-' + item.id"
+                      >E-mail {{ indice + 1 }}</label
+                    >
+                    <div class="item-email">
+                      <input
+                        #campoEmail
+                        class="text-control"
+                        type="email"
+                        [id]="'email-' + item.id"
+                        [value]="item.email"
+                        [attr.aria-invalid]="errosCampos().has(indice) ? 'true' : null"
+                        [attr.aria-describedby]="
+                          errosCampos().has(indice) ? 'erro-email-' + item.id : null
+                        "
+                        (input)="alterar(indice, campoEmail.value)"
+                      />
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        [attr.aria-label]="'Remover e-mail ' + (indice + 1)"
+                        (click)="remover(indice)"
+                      >
+                        Remover
+                      </button>
+                    </div>
+                    @if (errosCampos().get(indice); as pendencia) {
+                      <p class="field-error" [id]="'erro-email-' + item.id">{{ pendencia }}</p>
+                    }
+                  </li>
+                } @empty {
+                  <li>Nenhum destinatário na lista.</li>
+                }
+              </ol>
+              <button #botaoAdicionar class="secondary-button" type="button" (click)="adicionar()">
+                Adicionar e-mail
+              </button>
+              <div class="submit-row">
+                <button class="submit-button" type="submit" [disabled]="!alterada()">
+                  Salvar lista
+                </button>
+              </div>
+            </fieldset>
+          </form>
+          <p class="submit-message" role="status">
+            {{ salvando() ? 'Salvando a lista…' : aviso() }}
+          </p>
+          <p class="field-error" role="alert">{{ erro() }}</p>
+        } @else {
+          <ul class="lista-destinatarios">
+            @for (destinatario of distribuicao()?.destinatarios; track $index) {
+              <li>{{ destinatario.email }}</li>
+            }
+          </ul>
+        }
+      </section>
+    }
+  }
+</main>
