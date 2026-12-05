@@ -10,6 +10,6 @@ export class ConfigService {
   apiUrl(path: string): string {
     const baseUrl = this.document.querySelector<HTMLMetaElement>(API_BASE_URL_META)?.content.trim().replace(/\/+$/, '') ?? '';
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    return `${baseUrl}${normalizedPath}`;
+    return baseUrl ? `${baseUrl}${normalizedPath}` : `/api${normalizedPath}`;
   }
 }

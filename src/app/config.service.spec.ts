@@ -15,7 +15,7 @@ describe('ConfigService', () => {
   afterEach(() => meta.remove());
 
   it('uses same-origin API paths when no base URL is configured', () => {
-    expect(TestBed.inject(ConfigService).apiUrl('/coletas/1/formularios')).toBe('/coletas/1/formularios');
+    expect(TestBed.inject(ConfigService).apiUrl('/coletas/1/formularios')).toBe('/api/coletas/1/formularios');
   });
 
   it('combines an environment-provided base URL and an API path', () => {
