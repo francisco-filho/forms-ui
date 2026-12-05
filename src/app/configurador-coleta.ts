@@ -17,11 +17,14 @@ import {
   criarPergunta,
   ehSelecao,
 } from './definicao-coleta';
+import { CatalogoOpcoes } from './catalogo-opcoes';
 import { PendenciaColeta } from './pendencias-coleta';
+import { SeletorTipoOpcoes } from './seletor-tipo-opcoes';
 
 @Component({
   selector: 'app-configurador-coleta',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, SeletorTipoOpcoes],
+  providers: [CatalogoOpcoes],
   templateUrl: './configurador-coleta.html',
   styleUrl: './configurador-coleta.css',
 })

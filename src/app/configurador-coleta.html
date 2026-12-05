@@ -173,49 +173,65 @@
               </div>
             }
 
-            <fieldset class="editor-fieldset opcoes-locais">
-              <legend>Origem: opções locais</legend>
-              @for (opcao of pergunta.controls.opcoes.controls; track opcao; let k = $index) {
-                <label class="question-label" [for]="id + '-opcao-' + k">Opção {{ k + 1 }}</label>
-                <input
-                  class="text-control"
-                  type="text"
-                  [id]="id + '-opcao-' + k"
-                  [formControl]="opcao.controls.rotulo"
-                  required
-                />
-                <label class="question-label" [for]="id + '-classificacao-' + k"
-                  >Classificação da opção {{ k + 1 }}</label
-                >
-                <select
-                  class="text-control"
-                  [id]="id + '-classificacao-' + k"
-                  [formControl]="opcao.controls.classificacao"
-                >
-                  <option value="COMUM">Comum</option>
-                  <option value="NAO_SEI">Não sei</option>
-                  <option value="NAO_SE_APLICA">Não se aplica</option>
-                </select>
+            <label class="question-label" [for]="id + '-origem-opcoes'">Origem das opções</label>
+            <select
+              class="text-control"
+              [id]="id + '-origem-opcoes'"
+              [formControl]="pergunta.controls.origemOpcoes"
+            >
+              <option value="LOCAL">Opções locais</option>
+              <option value="CATALOGO">Tipo de Opções do catálogo</option>
+            </select>
+            @if (pergunta.controls.origemOpcoes.value === 'CATALOGO') {
+              <app-seletor-tipo-opcoes
+                [id]="id + '-tipo-opcoes'"
+                [controle]="pergunta.controls.tipoOpcoesId"
+              />
+            } @else {
+              <fieldset class="editor-fieldset opcoes-locais">
+                <legend>Opções locais</legend>
+                @for (opcao of pergunta.controls.opcoes.controls; track opcao; let k = $index) {
+                  <label class="question-label" [for]="id + '-opcao-' + k">Opção {{ k + 1 }}</label>
+                  <input
+                    class="text-control"
+                    type="text"
+                    [id]="id + '-opcao-' + k"
+                    [formControl]="opcao.controls.rotulo"
+                    required
+                  />
+                  <label class="question-label" [for]="id + '-classificacao-' + k"
+                    >Classificação da opção {{ k + 1 }}</label
+                  >
+                  <select
+                    class="text-control"
+                    [id]="id + '-classificacao-' + k"
+                    [formControl]="opcao.controls.classificacao"
+                  >
+                    <option value="COMUM">Comum</option>
+                    <option value="NAO_SEI">Não sei</option>
+                    <option value="NAO_SE_APLICA">Não se aplica</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    [attr.aria-label]="'Remover opção ' + (k + 1)"
+                    (click)="removerOpcao(pergunta, k)"
+                  >
+                    Remover opção
+                  </button>
+                } @empty {
+                  <p>Adicione pelo menos uma opção local.</p>
+                }
                 <button
                   type="button"
                   class="secondary-button"
-                  [attr.aria-label]="'Remover opção ' + (k + 1)"
-                  (click)="removerOpcao(pergunta, k)"
+                  [id]="id + '-adicionar'"
+                  (click)="adicionarOpcao(pergunta)"
                 >
-                  Remover opção
+                  Adicionar opção
                 </button>
-              } @empty {
-                <p>Adicione pelo menos uma opção local.</p>
-              }
-              <button
-                type="button"
-                class="secondary-button"
-                [id]="id + '-adicionar'"
-                (click)="adicionarOpcao(pergunta)"
-              >
-                Adicionar opção
-              </button>
-            </fieldset>
+              </fieldset>
+            }
           }
 
           @if (erros.length) {

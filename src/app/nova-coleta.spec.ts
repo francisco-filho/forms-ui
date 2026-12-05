@@ -4,6 +4,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NovaColeta } from './nova-coleta';
 
 const rota = '/api/coletas';
+const rotaCatalogo = '/api/tipos-de-opcoes';
+const tipoPublico = '136eb873-4e56-4865-b9f3-0bb81b285563';
 const link = 'https://forms.example.test/coletas/teste/distribuicao#fragmento-ficticio';
 
 describe('Criação de Coleta', () => {
@@ -178,6 +180,110 @@ describe('Criação de Coleta', () => {
     await acionar('Entrega');
     expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Qual prazo?');
     expect(pagina.querySelector('#link-privado')).toBeNull();
+    http.expectNone(rota);
+  });
+
+  it('envia uma origem por pergunta e reutiliza a consulta do catálogo ao trocar de painel', async () => {
+    await preencher('#finalidade', 'Preparar a entrega');
+    await adicionarFormulario('Entrega', 'Em qual local?');
+    await preencher('select[id$="-tipo"]', 'SELECAO_UNICA');
+    await preencher('input[id$="-opcao-0"]', 'Recepção');
+    await preencher('select[id$="-origem-opcoes"]', 'CATALOGO');
+    expect(pagina.textContent).toContain('Carregando Tipos de Opções');
+    expect(criar().disabled).toBe(true);
+    const catalogo = http.expectOne({ method: 'GET', url: rotaCatalogo });
+    expect(catalogo.request.headers.has('Authorization')).toBe(false);
+    expect(catalogo.request.body).toBeNull();
+    catalogo.flush([{ tipoOpcoesId: tipoPublico, nome: 'Departamentos' }]);
+    await fixture.whenStable();
+    expect(elemento('select[id$="-tipo-opcoes"]').textContent).toContain('Departamentos');
+    expect(pagina.querySelector('input[id$="-opcao-0"]')).toBeNull();
+    expect(criar().disabled).toBe(true);
+    await preencher('select[id$="-tipo-opcoes"]', tipoPublico);
+    await preencher('select[id$="-origem-opcoes"]', 'LOCAL');
+    expect(elemento<HTMLInputElement>('input[id$="-opcao-0"]').value).toBe('Recepção');
+
+    await adicionarFormulario('Materiais', 'Para quais departamentos?');
+    await adicionarSelecaoMultipla();
+    await preencher('select[id$="-classificacao-1"]', 'NAO_SEI');
+    await preencher('select[id$="-origem-opcoes"]', 'CATALOGO');
+    await preencher('select[id$="-tipo-opcoes"]', tipoPublico);
+    await preencher('.selection-limits label:first-child input', '1');
+
+    await adicionarFormulario('Observações', 'O que mais precisamos saber?');
+    await preencher('select[id$="-tipo"]', 'SELECAO_UNICA');
+    await preencher('select[id$="-origem-opcoes"]', 'CATALOGO');
+    await preencher('select[id$="-tipo-opcoes"]', tipoPublico);
+    await preencher('select[id$="-tipo"]', 'TEXTO_AMPLO');
+    await acionar('Materiais');
+    expect(elemento<HTMLSelectElement>('select[id$="-tipo-opcoes"]').value).toBe(tipoPublico);
+    http.expectNone(rotaCatalogo);
+
+    await acionar('Criar Coleta');
+    const requisicao = http.expectOne({ method: 'POST', url: rota });
+    expect(requisicao.request.body).toEqual({
+      finalidade: 'Preparar a entrega',
+      formularios: [
+        {
+          titulo: 'Entrega',
+          campos: [
+            {
+              rotulo: 'Em qual local?',
+              tipo: 'SELECAO_UNICA',
+              obrigatorio: true,
+              apresentacao: 'BOTOES_RADIO',
+              opcoes: ['Recepção'],
+            },
+          ],
+        },
+        {
+          titulo: 'Materiais',
+          campos: [
+            {
+              rotulo: 'Para quais departamentos?',
+              tipo: 'SELECAO_MULTIPLA',
+              obrigatorio: true,
+              apresentacao: 'CAIXAS_SELECAO',
+              minimoSelecoes: 1,
+              tipoOpcoesId: tipoPublico,
+            },
+          ],
+        },
+        {
+          titulo: 'Observações',
+          campos: [
+            { rotulo: 'O que mais precisamos saber?', tipo: 'TEXTO_AMPLO', obrigatorio: true },
+          ],
+        },
+      ],
+    });
+    requisicao.flush({ linkPrivado: link }, { status: 201, statusText: 'Created' });
+  });
+
+  it('distingue a falha do catálogo vazio e mantém as opções locais utilizáveis sem vínculo', async () => {
+    await preencher('#finalidade', 'Preparar a entrega');
+    await adicionarFormulario('Entrega', 'Em qual local?');
+    await preencher('select[id$="-tipo"]', 'SELECAO_UNICA');
+    await preencher('input[id$="-opcao-0"]', 'Recepção');
+    await preencher('select[id$="-origem-opcoes"]', 'CATALOGO');
+    http.expectOne(rotaCatalogo).flush({}, { status: 503, statusText: 'Unavailable' });
+    await fixture.whenStable();
+    expect(elemento('[role="alert"]').textContent).toContain(
+      'Não foi possível consultar o catálogo',
+    );
+    expect(pagina.textContent).not.toContain('Não há Tipos de Opções');
+    expect(pagina.querySelector('select[id$="-tipo-opcoes"]')).toBeNull();
+    expect(criar().disabled).toBe(true);
+
+    await acionar('Tentar carregar catálogo novamente');
+    http.expectOne(rotaCatalogo).flush([]);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Não há Tipos de Opções cadastrados');
+    expect(pagina.querySelector('[role="alert"]')).toBeNull();
+    expect(criar().disabled).toBe(true);
+    await preencher('select[id$="-origem-opcoes"]', 'LOCAL');
+    expect(criar().disabled).toBe(false);
+    expect(elemento<HTMLInputElement>('input[id$="-opcao-0"]').value).toBe('Recepção');
     http.expectNone(rota);
   });
 

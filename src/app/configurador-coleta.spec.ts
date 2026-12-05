@@ -147,7 +147,7 @@ describe('Configurador de coleta', () => {
     ]);
 
     await preencher('Tipo da pergunta', 'TEXTO_AMPLO');
-    expect(pagina.textContent).not.toContain('Origem: opções locais');
+    expect(pagina.textContent).not.toContain('Origem das opções');
     expect(pagina.querySelector('input[type="number"]')).toBeNull();
     expect(definicao().formularios[0].campos).toEqual([
       { rotulo: 'Quais itens?', tipo: 'TEXTO_AMPLO', obrigatorio: false },

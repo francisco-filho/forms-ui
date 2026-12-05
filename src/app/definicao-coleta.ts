@@ -48,6 +48,7 @@ export function criarPergunta(id: string) {
     obrigatorio: controle(true),
     apresentacao: controle<Apresentacao>('BOTOES_RADIO'),
     opcoes: new FormArray([criarOpcao()]),
+    origemOpcoes: controle<'LOCAL' | 'CATALOGO'>('LOCAL'),
     tipoOpcoesId: controle(''),
     minimoSelecoes: new FormControl<number | null>(null),
     maximoSelecoes: new FormControl<number | null>(null),
@@ -96,9 +97,10 @@ function montarCampo(campo: ReturnType<PerguntaForm['getRawValue']>): DefinicaoC
   const base = { rotulo, obrigatorio };
   if (tipo === 'TEXTO_CURTO' || tipo === 'TEXTO_AMPLO') return { ...base, tipo };
 
-  const origem: OrigemOpcoes = campo.tipoOpcoesId
-    ? { tipoOpcoesId: campo.tipoOpcoesId }
-    : montarOpcoesLocais(campo.opcoes);
+  const origem: OrigemOpcoes =
+    campo.origemOpcoes === 'CATALOGO'
+      ? { tipoOpcoesId: campo.tipoOpcoesId }
+      : montarOpcoesLocais(campo.opcoes);
   if (tipo === 'SELECAO_UNICA') {
     return {
       ...base,

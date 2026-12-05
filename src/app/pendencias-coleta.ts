@@ -24,7 +24,10 @@ export function validarColeta({ finalidade, formularios }: RascunhoEmMemoria): P
       if (!campo.rotulo.trim()) indicar('Informe o enunciado.');
       if (!ehSelecao(campo.tipo)) continue;
 
-      if (!campo.tipoOpcoesId) {
+      const usaCatalogo = campo.origemOpcoes === 'CATALOGO';
+      if (usaCatalogo) {
+        if (!campo.tipoOpcoesId) indicar('Selecione um Tipo de Opções do catálogo.');
+      } else {
         if (!campo.opcoes.length || campo.opcoes.some((opcao) => !opcao.rotulo.trim())) {
           indicar('Informe pelo menos uma opção local e preencha todos os rótulos.');
         }
@@ -35,7 +38,7 @@ export function validarColeta({ finalidade, formularios }: RascunhoEmMemoria): P
           indicar('Use no máximo uma opção de cada declaração.');
       }
       if (campo.tipo === 'SELECAO_MULTIPLA') {
-        const limite = campo.tipoOpcoesId ? 2_147_483_647 : campo.opcoes.length;
+        const limite = usaCatalogo ? 2_147_483_647 : campo.opcoes.length;
         if (!limitesValidos(campo.minimoSelecoes, campo.maximoSelecoes, limite)) {
           indicar(
             'Os limites devem ser inteiros positivos, não exceder o total de opções e ter mínimo menor ou igual ao máximo.',
