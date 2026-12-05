@@ -1,0 +1,7 @@
+.question-label {
+  margin-bottom: 8px;
+}
+
+.submit-button:disabled {
+  cursor: not-allowed;
+}
