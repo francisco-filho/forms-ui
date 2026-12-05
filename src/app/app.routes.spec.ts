@@ -83,7 +83,7 @@ describe('Collection routes', () => {
   it('keeps the creation action disabled after typing and describes the prerequisite', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
     const pagina: HTMLElement = fixture.nativeElement;
-    const botao = pagina.querySelector('button');
+    const botao = pagina.querySelector<HTMLButtonElement>('#criar-coleta');
     if (!botao) throw new Error('Botão de criação não encontrado');
 
     expect(botao.disabled).toBe(true);

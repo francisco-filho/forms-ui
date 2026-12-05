@@ -10,20 +10,23 @@
   <div class="form-panel single-panel">
     <label class="question-label" for="finalidade">Finalidade da Coleta</label>
     <textarea
-      #campoFinalidade
       id="finalidade"
       class="text-control text-area"
       rows="5"
-      [value]="finalidade()"
-      (input)="finalidade.set(campoFinalidade.value)"
+      [formControl]="rascunho.controls.finalidade"
     ></textarea>
+  </div>
 
+  <app-configurador-coleta [formularios]="rascunho.controls.formularios" />
+
+  <div class="form-panel single-panel submit-panel">
     <div class="submit-row">
       <p id="motivo-criacao-desativada" class="submit-message">
         Para criar a Coleta, ainda é necessário configurar os Formulários.
       </p>
       <button
         class="submit-button"
+        id="criar-coleta"
         type="button"
         disabled
         aria-describedby="motivo-criacao-desativada"

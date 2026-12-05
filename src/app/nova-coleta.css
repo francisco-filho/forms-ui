@@ -2,6 +2,10 @@
   margin-bottom: 8px;
 }
 
+.submit-panel .submit-row {
+  padding-top: 0;
+}
+
 .submit-button:disabled {
   cursor: not-allowed;
 }
