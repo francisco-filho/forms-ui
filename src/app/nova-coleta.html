@@ -1,0 +1,35 @@
+<main class="page-shell">
+  <header class="intro-card">
+    <div class="intro-copy">
+      <span class="eyebrow">Coletas</span>
+      <h1>Nova Coleta</h1>
+      <p>Informe a finalidade da coleta que você deseja preparar.</p>
+    </div>
+  </header>
+
+  <div class="form-panel single-panel">
+    <label class="question-label" for="finalidade">Finalidade da Coleta</label>
+    <textarea
+      #campoFinalidade
+      id="finalidade"
+      class="text-control text-area"
+      rows="5"
+      [value]="finalidade()"
+      (input)="finalidade.set(campoFinalidade.value)"
+    ></textarea>
+
+    <div class="submit-row">
+      <p id="motivo-criacao-desativada" class="submit-message">
+        Para criar a Coleta, ainda é necessário configurar os Formulários.
+      </p>
+      <button
+        class="submit-button"
+        type="button"
+        disabled
+        aria-describedby="motivo-criacao-desativada"
+      >
+        Criar Coleta
+      </button>
+    </div>
+  </div>
+</main>

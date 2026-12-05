@@ -12,6 +12,8 @@ ng serve
 
 Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files. In development, API calls use `/api`; `ng serve` forwards that prefix to `http://127.0.0.1:8080` and removes it before sending the request. Start the API on port 8080 and restart `ng serve` after changing `proxy.conf.json`. To use a separate API host outside this proxy, set the `content` of the `meta[name="forms-api-base-url"]` element in `src/index.html` (for example, `https://api.example.com`) or inject that meta value in the deployment HTML.
 
+To try the new collection page, open `http://localhost:4200/coletas/nova`. You do not need to sign in or start the API. The purpose text stays in memory on the page, and **Criar Coleta** is disabled until form configuration is available.
+
 ## Code scaffolding
 
 Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
