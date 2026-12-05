@@ -39,7 +39,7 @@ async function abrirEditor() {
       (item) =>
         (
           item.getAttribute('aria-label') ??
-          item.querySelector('.tab-number + span')?.textContent ??
+          item.querySelector('.tab-number + span > span')?.textContent ??
           item.textContent
         )?.trim() === nome,
     );
@@ -49,7 +49,13 @@ async function abrirEditor() {
     await fixture.whenStable();
   }
 
-  return { pagina, campo, preencher, acionar, definicao: () => montarDefinicao(rascunho) };
+  return {
+    pagina,
+    campo,
+    preencher,
+    acionar,
+    definicao: () => montarDefinicao(rascunho.getRawValue()),
+  };
 }
 
 describe('Configurador de coleta', () => {

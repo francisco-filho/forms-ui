@@ -18,7 +18,12 @@
               (click)="selecionar(formulario)"
             >
               <span class="tab-number" aria-hidden="true">{{ i + 1 }}</span>
-              <span>{{ nome(formulario) }}</span>
+              <span>
+                <span>{{ nome(formulario) }}</span>
+                @if (temPendencias(id)) {
+                  <small class="marcador-pendencia">Com pendência</small>
+                }
+              </span>
             </button>
             <div class="editor-actions">
               <button
@@ -69,6 +74,9 @@
     <section class="form-panel" aria-labelledby="formulario-ativo">
       <header class="form-heading">
         <h2 id="formulario-ativo">{{ nome(formulario) }}</h2>
+        @for (item of pendenciasDoFormulario(formularioId); track item) {
+          <p class="field-error">{{ item.mensagem }}</p>
+        }
       </header>
       <label class="question-label" [for]="formularioId + '-titulo'">Título (opcional)</label>
       <input
@@ -92,7 +100,11 @@
       ) {
         @let id = pergunta.controls.id.value;
         @let tipo = pergunta.controls.tipo.value;
-        <fieldset class="question-card editor-fieldset">
+        @let erros = pendenciasDaPergunta(id);
+        <fieldset
+          class="question-card editor-fieldset"
+          [attr.aria-describedby]="erros.length ? id + '-pendencias' : null"
+        >
           <legend>Pergunta {{ j + 1 }}</legend>
           <label class="question-label" [for]="id + '-rotulo'">Enunciado</label>
           <input
@@ -206,6 +218,13 @@
             </fieldset>
           }
 
+          @if (erros.length) {
+            <ul class="field-error" [id]="id + '-pendencias'">
+              @for (item of erros; track item) {
+                <li>{{ item.mensagem }}</li>
+              }
+            </ul>
+          }
           <div class="editor-actions">
             <button
               type="button"

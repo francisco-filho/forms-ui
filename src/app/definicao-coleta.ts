@@ -74,8 +74,9 @@ export type PerguntaForm = ReturnType<typeof criarPergunta>;
 export type FormularioForm = ReturnType<typeof criarFormulario>;
 export type RascunhoColeta = ReturnType<typeof criarRascunho>;
 
-export function montarDefinicao(rascunho: RascunhoColeta): DefinicaoColeta {
-  const { finalidade, formularios } = rascunho.getRawValue();
+export type RascunhoEmMemoria = ReturnType<RascunhoColeta['getRawValue']>;
+
+export function montarDefinicao({ finalidade, formularios }: RascunhoEmMemoria): DefinicaoColeta {
   return {
     finalidade,
     formularios: formularios.map(({ titulo, descricao, campos }) => ({

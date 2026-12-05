@@ -94,7 +94,7 @@ describe('Collection routes', () => {
     expect(botao.disabled).toBe(true);
     const descricao = botao.getAttribute('aria-describedby');
     expect(pagina.querySelector(`[id="${descricao}"]`)?.textContent).toContain(
-      'ainda é necessário configurar os Formulários',
+      'configure pelo menos um formulário',
     );
 
     botao.click();
@@ -150,8 +150,8 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     const textoInicial = pagina.textContent;
 
-    expect(campo.form).toBeNull();
     campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    campo.form?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
     await fixture.whenStable();
 
     expect(pagina.textContent).toBe(textoInicial);

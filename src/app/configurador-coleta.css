@@ -27,6 +27,12 @@
   overflow-wrap: anywhere;
 }
 
+.marcador-pendencia {
+  display: block;
+  color: #a54339;
+  font-size: 12px;
+}
+
 .editor-actions {
   display: flex;
   flex-wrap: wrap;

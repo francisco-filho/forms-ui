@@ -1,0 +1,218 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { NovaColeta } from './nova-coleta';
+
+const rota = '/api/coletas';
+const link = 'https://forms.example.test/coletas/teste/distribuicao#fragmento-ficticio';
+
+describe('Criação de Coleta', () => {
+  let fixture: ComponentFixture<NovaColeta>;
+  let pagina: HTMLElement;
+  let http: HttpTestingController;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      imports: [NovaColeta],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    fixture = TestBed.createComponent(NovaColeta);
+    pagina = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  function elemento<T extends HTMLElement>(seletor: string): T {
+    const encontrado = pagina.querySelector<T>(seletor);
+    if (!encontrado) throw new Error(`Não encontrado: ${seletor}`);
+    return encontrado;
+  }
+
+  function criar() {
+    return elemento<HTMLButtonElement>('#criar-coleta');
+  }
+
+  async function acionar(nome: string) {
+    const botao = Array.from(pagina.querySelectorAll('button')).find(
+      (item) =>
+        (
+          item.getAttribute('aria-label') ??
+          item.querySelector('.tab-number + span > span')?.textContent ??
+          item.textContent
+        )?.trim() === nome,
+    );
+    if (!botao || botao.disabled) throw new Error(`Ação indisponível: ${nome}`);
+    botao.click();
+    await fixture.whenStable();
+  }
+
+  async function preencher(seletor: string, valor: string) {
+    const controle = elemento<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(seletor);
+    controle.value = valor;
+    controle.dispatchEvent(
+      new Event(controle instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+    );
+    await fixture.whenStable();
+  }
+
+  async function adicionarFormulario(titulo: string, pergunta: string) {
+    await acionar('Adicionar formulário');
+    await preencher('input[id$="-titulo"]', titulo);
+    await acionar('Adicionar pergunta');
+    await preencher('input[id$="-rotulo"]', pergunta);
+  }
+
+  async function adicionarSelecaoMultipla() {
+    await preencher('select[id$="-tipo"]', 'SELECAO_MULTIPLA');
+    await preencher('input[id$="-opcao-0"]', 'Caderno');
+    await acionar('Adicionar opção');
+    await preencher('input[id$="-opcao-1"]', 'Caneta');
+  }
+
+  it('requer definição válida, envia todos os formulários ordenados uma vez e só então disponibiliza o link privado', async () => {
+    expect(criar().disabled).toBe(true);
+    await preencher('#finalidade', 'Levantar materiais');
+    expect(criar().disabled).toBe(true);
+    await adicionarFormulario('Escritório', '  ');
+    expect(criar().disabled).toBe(true);
+    await preencher('input[id$="-rotulo"]', 'Qual item?');
+    await adicionarSelecaoMultipla();
+    await preencher('textarea[id$="-descricao"]', 'Materiais de escritório');
+    await preencher('.selection-limits label:first-child input', '1');
+    await adicionarFormulario('Entrega', 'Qual prazo?');
+    await acionar('Subir formulário 2');
+    await preencher('#finalidade', '   ');
+    expect(criar().disabled).toBe(true);
+    await preencher('#finalidade', 'Levantar materiais');
+    http.expectNone(rota);
+    expect(criar().disabled).toBe(false);
+
+    criar().click();
+    elemento('form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    const requisicao = http.expectOne({ method: 'POST', url: rota });
+    expect(requisicao.request.body).toEqual({
+      finalidade: 'Levantar materiais',
+      formularios: [
+        {
+          titulo: 'Entrega',
+          campos: [{ rotulo: 'Qual prazo?', tipo: 'TEXTO_CURTO', obrigatorio: true }],
+        },
+        {
+          titulo: 'Escritório',
+          descricao: 'Materiais de escritório',
+          campos: [
+            {
+              rotulo: 'Qual item?',
+              tipo: 'SELECAO_MULTIPLA',
+              obrigatorio: true,
+              apresentacao: 'CAIXAS_SELECAO',
+              opcoes: ['Caderno', 'Caneta'],
+              minimoSelecoes: 1,
+            },
+          ],
+        },
+      ],
+    });
+    expect(criar().disabled).toBe(true);
+    expect(pagina.querySelector('#link-privado')).toBeNull();
+    requisicao.flush(
+      { linkPrivado: link },
+      { status: 201, statusText: 'Created', headers: { Location: '/coletas/teste/distribuicao' } },
+    );
+    await fixture.whenStable();
+
+    expect(elemento('h2').textContent).toContain('Coleta criada sem enviar convites');
+    const campoLink = elemento<HTMLInputElement>('#link-privado');
+    expect(campoLink.value).toBe(link);
+    expect(campoLink.readOnly).toBe(true);
+    expect(pagina.textContent).toContain('não será possível recuperá-lo');
+    expect(pagina.querySelector('form')).toBeNull();
+  });
+
+  it('exibe limites incompatíveis junto à pergunta e impede o envio até a correção', async () => {
+    await preencher('#finalidade', 'Levantar materiais');
+    await adicionarFormulario('Materiais', 'Quais itens?');
+    await adicionarSelecaoMultipla();
+    await preencher('.selection-limits label:first-child input', '2');
+    await preencher('.selection-limits label:last-child input', '1');
+    expect(criar().disabled).toBe(true);
+    expect(elemento('fieldset.question-card').textContent).toContain(
+      'Os limites devem ser inteiros positivos',
+    );
+    http.expectNone(rota);
+    await preencher('.selection-limits label:last-child input', '2');
+    expect(criar().disabled).toBe(false);
+    expect(elemento('fieldset.question-card').textContent).not.toContain(
+      'Os limites devem ser inteiros positivos',
+    );
+  });
+
+  it('associa o 400 aos itens do envio mesmo após reordenar formulários e perguntas', async () => {
+    await preencher('#finalidade', 'Levantar materiais');
+    await adicionarFormulario('Entrega', 'Qual prazo?');
+    await adicionarFormulario('Materiais', 'Quais itens?');
+    await adicionarSelecaoMultipla();
+    await acionar('Adicionar pergunta');
+    await preencher(
+      'fieldset.question-card:nth-last-of-type(1) input[id$="-rotulo"]',
+      'Qual justificativa?',
+    );
+    await acionar('Criar Coleta');
+    const requisicao = http.expectOne({ method: 'POST', url: rota });
+    await acionar('Subir formulário 2');
+    await acionar('Subir pergunta 2');
+    requisicao.flush(
+      { mensagem: 'Coleta inválida', pendencias: ['formularios[1].campos[0].maximoSelecoes'] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await fixture.whenStable();
+
+    const [justificativa, itens] = pagina.querySelectorAll('fieldset.question-card');
+    expect(justificativa.textContent).not.toContain('Revise o máximo de escolhas.');
+    expect(itens.textContent).toContain('Revise o máximo de escolhas.');
+    expect(elemento('[role="alert"]').textContent).toContain('Materiais — Pergunta 1');
+    expect(elemento<HTMLInputElement>('input[id$="-opcao-1"]').value).toBe('Caneta');
+    await acionar('Entrega');
+    expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Qual prazo?');
+    expect(pagina.querySelector('#link-privado')).toBeNull();
+    http.expectNone(rota);
+  });
+
+  it.each([
+    [
+      'falha de rede',
+      (req: ReturnType<HttpTestingController['expectOne']>) =>
+        req.error(new ProgressEvent('error')),
+    ],
+    [
+      '201 sem link privado',
+      (req: ReturnType<HttpTestingController['expectOne']>) =>
+        req.flush({}, { status: 201, statusText: 'Created', headers: { Location: link } }),
+    ],
+    [
+      'status diferente de 201',
+      (req: ReturnType<HttpTestingController['expectOne']>) => req.flush({ linkPrivado: link }),
+    ],
+  ] as const)(
+    'preserva a definição e não confirma nem repete a criação: %s',
+    async (_caso, responder) => {
+      await preencher('#finalidade', 'Levantar materiais');
+      await adicionarFormulario('Materiais', 'Quais itens?');
+      await acionar('Criar Coleta');
+      responder(http.expectOne({ method: 'POST', url: rota }));
+      await fixture.whenStable();
+
+      expect(elemento('[role="alert"]').textContent).toContain(
+        'Não foi possível confirmar a criação',
+      );
+      expect(elemento<HTMLTextAreaElement>('#finalidade').value).toBe('Levantar materiais');
+      expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Quais itens?');
+      expect(pagina.textContent).not.toContain('Coleta criada sem enviar convites');
+      expect(pagina.querySelector('#link-privado')).toBeNull();
+      http.expectNone(rota);
+    },
+  );
+});

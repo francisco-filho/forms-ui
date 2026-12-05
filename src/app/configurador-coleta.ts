@@ -1,5 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, Injector, afterNextRender, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { AbstractControl, FormArray, ReactiveFormsModule } from '@angular/forms';
 import {
   FormularioForm,
@@ -9,6 +17,7 @@ import {
   criarPergunta,
   ehSelecao,
 } from './definicao-coleta';
+import { PendenciaColeta } from './pendencias-coleta';
 
 @Component({
   selector: 'app-configurador-coleta',
@@ -18,6 +27,12 @@ import {
 })
 export class ConfiguradorColeta {
   readonly formularios = input.required<FormArray<FormularioForm>>();
+  readonly pendencias = input<PendenciaColeta[]>([]);
+  readonly pendenciasLocais = input<PendenciaColeta[]>([]);
+  private readonly todasPendencias = computed(() => [
+    ...this.pendencias(),
+    ...this.pendenciasLocais(),
+  ]);
   private readonly ativoId = signal<string | null>(null);
   private readonly documento = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -35,6 +50,20 @@ export class ConfiguradorColeta {
       formulario.controls.titulo.value.trim() ||
       `Formulário ${this.formularios().controls.indexOf(formulario) + 1}`
     );
+  }
+
+  protected temPendencias(formularioId: string): boolean {
+    return this.todasPendencias().some((item) => item.formularioId === formularioId);
+  }
+
+  protected pendenciasDoFormulario(formularioId: string): PendenciaColeta[] {
+    return this.pendencias().filter(
+      (item) => item.formularioId === formularioId && !item.perguntaId,
+    );
+  }
+
+  protected pendenciasDaPergunta(perguntaId: string): PendenciaColeta[] {
+    return this.todasPendencias().filter((item) => item.perguntaId === perguntaId);
   }
 
   protected selecionar(formulario: FormularioForm): void {
