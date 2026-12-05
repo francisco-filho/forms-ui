@@ -56,6 +56,23 @@ describe('Collection routes', () => {
     return fixture;
   }
 
+  it('opens the homepage with only the two public entry links and makes no API calls', async () => {
+    const fixture = await abrirPagina('/');
+    const pagina: HTMLElement = fixture.nativeElement;
+    const links = [...pagina.querySelectorAll('a')].map((link) => [
+      link.textContent.trim(),
+      link.href,
+    ]);
+
+    expect(pagina.querySelector('h1')?.textContent).toBe('Forms');
+    expect(links).toEqual([
+      ['Criar Coleta', new URL(rotaNovaColeta, window.location.origin).href],
+      ['Tipos de Opções', new URL('/tipos-de-opcoes', window.location.origin).href],
+    ]);
+    expect(pagina.textContent).not.toContain('Este convite não está disponível');
+    http.expectNone(() => true);
+  });
+
   it('opens the new collection page without sign-in and accepts a purpose through a labeled field', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
     const pagina: HTMLElement = fixture.nativeElement;
@@ -73,7 +90,7 @@ describe('Collection routes', () => {
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/', { replaceUrl: true });
     await fixture.whenStable();
-    expect(pagina.textContent).toContain('Este convite não está disponível');
+    expect(pagina.querySelector('h1')?.textContent).toBe('Forms');
 
     await router.navigateByUrl(rotaNovaColeta, { replaceUrl: true });
     await fixture.whenStable();
