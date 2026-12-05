@@ -102,9 +102,9 @@
             </label>
             <p class="field-kind">{{ tipoPergunta(campo.tipo) }}{{ campo.obrigatorio ? ' · Obrigatória' : ' · Opcional' }}</p>
             @if (campo.tipo === 'TEXTO_CURTO') {
-              <input class="text-control" [id]="'field-' + campo.id" type="text" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, $any($event.target).value)" />
+              <input class="text-control" [id]="'field-' + campo.id" type="text" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, lerTexto($event))" />
             } @else if (campo.tipo === 'TEXTO_AMPLO') {
-              <textarea class="text-control text-area" [id]="'field-' + campo.id" rows="5" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, $any($event.target).value)"></textarea>
+              <textarea class="text-control text-area" [id]="'field-' + campo.id" rows="5" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, lerTexto($event))"></textarea>
             } @else {
               @if (campo.tipo === 'SELECAO_MULTIPLA' && limiteSelecao(campo)) { <p class="selection-hint">Escolha {{ limiteSelecao(campo) }}</p> }
               @if (campo.apresentacao === 'COMBOBOX') {
@@ -117,7 +117,7 @@
                 @if (statusOpcoes(campo) === 'carregando') { <p class="options-state" role="status">Carregando opções…</p> }
                 @if (statusOpcoes(campo) === 'erro') { <div class="options-error" role="alert"><span>Não foi possível carregar as opções.</span><button type="button" (click)="tentarOpcoesNovamente(campo)">Tentar novamente</button></div> }
               } @else if (statusOpcoes(campo) === 'aguardando') {
-                <p class="options-state">As opções não estão disponíveis neste campo.</p>
+                <button class="load-options-button" type="button" [disabled]="somenteLeitura" (click)="aoInteragirComOpcoes(campo)">Carregar opções</button>
               } @else if (statusOpcoes(campo) === 'carregando') {
                 <p class="options-state" role="status">Carregando opções…</p>
               } @else if (statusOpcoes(campo) === 'erro') {
@@ -126,7 +126,7 @@
                 <div class="option-list" [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : null" [attr.aria-label]="campo.rotulo">
                   @for (opcao of opcoesPara(campo); track opcao.id) {
                     <label class="option-item" [class.declaration-option]="opcao.classificacao !== 'COMUM'">
-                      <input [type]="campo.tipo === 'SELECAO_UNICA' ? 'radio' : 'checkbox'" [name]="'field-' + campo.id" [value]="opcao.id" [checked]="valor(campo).opcoes.includes(opcao.id)" [disabled]="somenteLeitura" [required]="campo.obrigatorio && $index === 0" (change)="alterarOpcao(campo, opcao.id, $any($event.target).checked)" />
+                      <input [type]="campo.tipo === 'SELECAO_UNICA' ? 'radio' : 'checkbox'" [name]="'field-' + campo.id" [value]="opcao.id" [checked]="valor(campo).opcoes.includes(opcao.id)" [disabled]="somenteLeitura" [required]="campo.obrigatorio && $index === 0" (change)="alterarOpcao(campo, opcao.id, lerMarcado($event))" />
                       <span>{{ opcao.rotulo }}</span>
                     </label>
                   }

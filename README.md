@@ -10,7 +10,7 @@ To start a local development server, run:
 ng serve
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files. By default, API calls use the same origin. To use a separate API host, set the `content` of the `meta[name="forms-api-base-url"]` element in `src/index.html` (for example, `https://api.example.com`) or inject that meta value in the deployment HTML.
 
 ## Code scaffolding
 

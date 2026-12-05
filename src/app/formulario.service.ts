@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { ConfigService } from './config.service';
 
 export interface Opcao {
   id: string;
@@ -49,9 +50,10 @@ export interface ValorResposta {
 @Injectable({ providedIn: 'root' })
 export class FormularioService {
   private readonly http = inject(HttpClient);
+  private readonly config = inject(ConfigService);
 
   consultar(coletaId: string, credencial: string): Observable<DefinicaoConvite> {
-    return this.http.get<DefinicaoConvite>(`/coletas/${encodeURIComponent(coletaId)}/formularios`, {
+    return this.http.get<DefinicaoConvite>(this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios`), {
       headers: this.cabecalho(credencial),
       cache: 'no-store',
     });
@@ -59,14 +61,14 @@ export class FormularioService {
 
   opcoes(coletaId: string, formularioId: string, campoId: string, credencial: string): Observable<Opcao[]> {
     return this.http.get<Opcao[]>(
-      `/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/campos/${encodeURIComponent(campoId)}/opcoes`,
+      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/campos/${encodeURIComponent(campoId)}/opcoes`),
       { headers: this.cabecalho(credencial), cache: 'no-store' },
     );
   }
 
   submeter(coletaId: string, formularioId: string, credencial: string, versaoId: string, respostas: ValorResposta[]) {
     return this.http.post<{ formularioConcluido: boolean; participacaoCompleta: boolean }>(
-      `/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/respostas`,
+      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/respostas`),
       { versaoId, respostas },
       { headers: this.cabecalho(credencial), cache: 'no-store' },
     );

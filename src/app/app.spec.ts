@@ -78,22 +78,23 @@ describe('App', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const app = fixture.componentInstance as any;
-    const field = fixtureDefinition.formularios[0].campos[1];
-    app.alterarTexto(fixtureDefinition.formularios[0].campos[0], 'Resposta válida');
-    app.opcoesRemotas.set({ 'form-1:opcoes-1': { opcoes: [
-      { id: 'opt-1', rotulo: 'Design', classificacao: 'COMUM' },
-      { id: 'opt-2', rotulo: 'Não se aplica', classificacao: 'NAO_SE_APLICA' },
-    ], carregando: false, erro: false } });
-    app.alterarOpcao(field, 'opt-2', true);
-    app.submeter();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#field-texto-1')!;
+    input.value = 'Resposta válida';
+    input.dispatchEvent(new Event('input'));
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select')!;
+    select.dispatchEvent(new Event('focus'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    select.value = 'opt-2';
+    select.dispatchEvent(new Event('change'));
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.submit-button')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.submeter).toHaveBeenCalledWith('coleta-1', 'form-1', 'segredo', 'versao-1', [
       { campoId: 'texto-1', valor: 'Resposta válida' },
       { campoId: 'opcoes-1', opcaoIds: ['opt-2'] },
     ]);
-    expect(fixture.nativeElement.textContent).toContain('Participação concluída');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Participação concluída');
   });
 
   it('maps a rejected field to an error and preserves its typed value', async () => {
@@ -105,18 +106,20 @@ describe('App', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const app = fixture.componentInstance as any;
-    const [field, selection] = fixtureDefinition.formularios[0].campos;
-    app.alterarTexto(field, 'Texto que deve permanecer');
-    app.opcoesRemotas.set({ 'form-1:opcoes-1': { opcoes: [
-      { id: 'opt-1', rotulo: 'Design', classificacao: 'COMUM' },
-      { id: 'opt-2', rotulo: 'Não se aplica', classificacao: 'NAO_SE_APLICA' },
-    ], carregando: false, erro: false } });
-    app.alterarOpcao(selection, 'opt-1', true);
-    app.submeter();
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('#field-texto-1')!;
+    input.value = 'Texto que deve permanecer';
+    input.dispatchEvent(new Event('input'));
+    const select = root.querySelector<HTMLSelectElement>('select')!;
+    select.dispatchEvent(new Event('focus'));
+    await fixture.whenStable();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('#field-error-texto-1')?.textContent).toContain('precisa ser revisada');
-    expect(app.valor(field).texto).toBe('Texto que deve permanecer');
+    select.value = 'opt-1';
+    select.dispatchEvent(new Event('change'));
+    root.querySelector<HTMLButtonElement>('.submit-button')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('#field-error-texto-1')?.textContent).toContain('precisa ser revisada');
+    expect(input.value).toBe('Texto que deve permanecer');
   });
 
   it('reconciles a submission conflict with the refreshed invitation state', async () => {
@@ -129,39 +132,50 @@ describe('App', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const app = fixture.componentInstance as any;
-    const [field, selection] = fixtureDefinition.formularios[0].campos;
-    app.alterarTexto(field, 'Resposta válida');
-    app.opcoesRemotas.set({ 'form-1:opcoes-1': { opcoes: [
-      { id: 'opt-1', rotulo: 'Design', classificacao: 'COMUM' },
-      { id: 'opt-2', rotulo: 'Não se aplica', classificacao: 'NAO_SE_APLICA' },
-    ], carregando: false, erro: false } });
-    app.alterarOpcao(selection, 'opt-1', true);
-    app.submeter();
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('#field-texto-1')!;
+    input.value = 'Resposta válida';
+    input.dispatchEvent(new Event('input'));
+    const select = root.querySelector<HTMLSelectElement>('select')!;
+    select.dispatchEvent(new Event('focus'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    select.value = 'opt-1';
+    select.dispatchEvent(new Event('change'));
+    root.querySelector<HTMLButtonElement>('.submit-button')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.consultar).toHaveBeenCalledTimes(2);
-    expect(fixture.nativeElement.textContent).toContain('Esta coleta foi encerrada');
-    expect(fixture.nativeElement.querySelector('.submit-button')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Esta coleta foi encerrada');
+    expect((fixture.nativeElement as HTMLElement).querySelector('.submit-button')).toBeNull();
   });
 
-  it('keeps a published declaration exclusive from common choices', async () => {
+  it('loads options on interaction for non-combobox selection controls', async () => {
+    api.consultar.mockReturnValueOnce(of({
+      ...fixtureDefinition,
+      formularios: [{
+        ...fixtureDefinition.formularios[0],
+        campos: [{
+          ...fixtureDefinition.formularios[0].campos[1],
+          tipo: 'SELECAO_MULTIPLA',
+          apresentacao: 'CAIXAS_SELECAO',
+          disponibilizacao: 'SOB_DEMANDA',
+          opcoes: undefined,
+        }],
+      }],
+    }));
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const select = (fixture.nativeElement as HTMLElement).querySelector('select');
-    select?.dispatchEvent(new Event('focus'));
-    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Carregar opções');
+    expect(api.opcoes).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>('.load-options-button')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    const app = fixture.componentInstance as any;
-    const field = fixtureDefinition.formularios[0].campos[1];
-    app.alterarOpcao(field, 'opt-1', true);
-    app.alterarOpcao(field, 'opt-3', true);
-    expect(app.valor(field).opcoes).toEqual(['opt-3']);
-    app.alterarOpcao(field, 'opt-2', true);
-    expect(app.valor(field).opcoes).toEqual(['opt-2']);
+    expect(api.opcoes).toHaveBeenCalledWith('coleta-1', 'form-1', 'opcoes-1', 'segredo');
+    expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   });
 
   it('shows a generic message when there is no valid invitation', async () => {

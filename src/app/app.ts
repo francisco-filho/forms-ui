@@ -76,6 +76,14 @@ export class App implements OnInit {
     return this.respostas()[this.formularioAtivoId() ?? '']?.[campo.id] ?? { texto: '', opcoes: [] };
   }
 
+  protected lerTexto(event: Event): string {
+    return (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+  }
+
+  protected lerMarcado(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+
   protected alterarTexto(campo: Campo, texto: string): void {
     this.atualizarValor(campo, { ...this.valor(campo), texto });
   }
