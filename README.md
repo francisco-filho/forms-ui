@@ -12,7 +12,7 @@ ng serve
 
 Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files. In development, API calls use `/api`; `ng serve` forwards that prefix to `http://127.0.0.1:8080` and removes it before sending the request. Start the API on port 8080 and restart `ng serve` after changing `proxy.conf.json`. To use a separate API host outside this proxy, set the `content` of the `meta[name="forms-api-base-url"]` element in `src/index.html` (for example, `https://api.example.com`) or inject that meta value in the deployment HTML.
 
-To prepare a collection, open `http://localhost:4200/coletas/nova`. No sign-in is required, and the purpose, forms, and questions stay in memory until you submit. Start the API to browse the public option catalog or use **Criar Coleta** once the definition is valid. After confirmation, save the private link: it cannot be recovered and is not an invitation.
+To prepare a collection, open `http://localhost:4200/coletas/nova`. No sign-in is required, and the purpose, forms, and questions stay in memory until you submit. Start the API to browse the public option catalog or use **Criar Coleta** once the definition is valid. Editing is paused while the creation request is pending; if creation is not confirmed, you can continue editing the same draft. After confirmation, save the private link: it cannot be recovered and is not an invitation.
 
 ## Code scaffolding
 

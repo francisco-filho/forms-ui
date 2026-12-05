@@ -31,22 +31,24 @@
     </section>
   } @else {
     <form [formGroup]="rascunho" (ngSubmit)="criar()" novalidate>
-      <div class="form-panel single-panel">
-        <label class="question-label" for="finalidade">Finalidade da Coleta</label>
-        <textarea
-          id="finalidade"
-          class="text-control text-area"
-          rows="5"
-          required
-          [formControl]="rascunho.controls.finalidade"
-        ></textarea>
-      </div>
+      <fieldset class="definicao-coleta" aria-label="Definição da Coleta" [disabled]="enviando()">
+        <div class="form-panel single-panel">
+          <label class="question-label" for="finalidade">Finalidade da Coleta</label>
+          <textarea
+            id="finalidade"
+            class="text-control text-area"
+            rows="5"
+            required
+            [formControl]="rascunho.controls.finalidade"
+          ></textarea>
+        </div>
 
-      <app-configurador-coleta
-        [formularios]="rascunho.controls.formularios"
-        [pendencias]="pendenciasApi()"
-        [pendenciasLocais]="pendenciasLocais()"
-      />
+        <app-configurador-coleta
+          [formularios]="rascunho.controls.formularios"
+          [pendencias]="pendenciasApi()"
+          [pendenciasLocais]="pendenciasLocais()"
+        />
+      </fieldset>
 
       <div class="form-panel single-panel submit-panel">
         @if (erro()) {
@@ -56,8 +58,8 @@
               <ul>
                 @for (pendencia of pendenciasApi(); track pendencia) {
                   <li>
-                    @if (pendencia.local) {
-                      <strong>{{ pendencia.local }}:</strong>
+                    @if (localDaPendencia(pendencia); as local) {
+                      <strong>{{ local }}:</strong>
                     }
                     {{ pendencia.mensagem }}
                   </li>
@@ -69,7 +71,7 @@
         <div class="submit-row">
           <p id="estado-criacao" class="submit-message" role="status">
             @if (enviando()) {
-              Enviando a definição da Coleta…
+              Enviando a definição da Coleta. A edição fica indisponível até a resposta.
             } @else if (pendenciasLocais().length) {
               Informe a finalidade e configure pelo menos um formulário. Todos os formulários
               precisam ter perguntas válidas.

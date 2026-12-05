@@ -119,6 +119,17 @@ describe('Criação de Coleta', () => {
       ],
     });
     expect(criar().disabled).toBe(true);
+    expect(elemento('#finalidade').matches(':disabled')).toBe(true);
+    const controlesEditor = pagina.querySelectorAll(
+      'app-configurador-coleta :is(input, textarea, select, button)',
+    );
+    expect(controlesEditor.length).toBeGreaterThan(0);
+    expect(Array.from(controlesEditor).every((controle) => controle.matches(':disabled'))).toBe(
+      true,
+    );
+    elemento<HTMLButtonElement>('[aria-label="Subir formulário 2"]').click();
+    await fixture.whenStable();
+    expect(elemento('.form-list li:first-child').textContent).toContain('Entrega');
     expect(pagina.querySelector('#link-privado')).toBeNull();
     requisicao.flush(
       { linkPrivado: link },
@@ -152,10 +163,10 @@ describe('Criação de Coleta', () => {
     );
   });
 
-  it('associa o 400 aos itens do envio mesmo após reordenar formulários e perguntas', async () => {
+  it('mantém o 400 ligado ao item enviado e atualiza o resumo após reordenar ou remover itens', async () => {
     await preencher('#finalidade', 'Levantar materiais');
     await adicionarFormulario('Entrega', 'Qual prazo?');
-    await adicionarFormulario('Materiais', 'Quais itens?');
+    await adicionarFormulario('', 'Quais itens?');
     await adicionarSelecaoMultipla();
     await acionar('Adicionar pergunta');
     await preencher(
@@ -164,19 +175,26 @@ describe('Criação de Coleta', () => {
     );
     await acionar('Criar Coleta');
     const requisicao = http.expectOne({ method: 'POST', url: rota });
-    await acionar('Subir formulário 2');
-    await acionar('Subir pergunta 2');
     requisicao.flush(
       { mensagem: 'Coleta inválida', pendencias: ['formularios[1].campos[0].maximoSelecoes'] },
       { status: 400, statusText: 'Bad Request' },
     );
     await fixture.whenStable();
+    expect(elemento('#finalidade').matches(':enabled')).toBe(true);
+    expect(elemento('[role="alert"]').textContent).toContain('Formulário 2 — Pergunta 1');
+    await acionar('Subir formulário 2');
+    await acionar('Subir pergunta 2');
 
     const [justificativa, itens] = pagina.querySelectorAll('fieldset.question-card');
     expect(justificativa.textContent).not.toContain('Revise o máximo de escolhas.');
     expect(itens.textContent).toContain('Revise o máximo de escolhas.');
-    expect(elemento('[role="alert"]').textContent).toContain('Materiais — Pergunta 1');
+    expect(elemento('[role="alert"]').textContent).toContain('Formulário 1 — Pergunta 2');
     expect(elemento<HTMLInputElement>('input[id$="-opcao-1"]').value).toBe('Caneta');
+
+    await preencher('input[id$="-titulo"]', 'Materiais');
+    expect(elemento('[role="alert"]').textContent).toContain('Materiais — Pergunta 2');
+    await acionar('Remover pergunta 2');
+    expect(elemento('[role="alert"]').textContent).not.toContain('Revise o máximo de escolhas.');
     await acionar('Entrega');
     expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Qual prazo?');
     expect(pagina.querySelector('#link-privado')).toBeNull();
@@ -314,6 +332,7 @@ describe('Criação de Coleta', () => {
       expect(elemento('[role="alert"]').textContent).toContain(
         'Não foi possível confirmar a criação',
       );
+      expect(elemento('#finalidade').matches(':enabled')).toBe(true);
       expect(elemento<HTMLTextAreaElement>('#finalidade').value).toBe('Levantar materiais');
       expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Quais itens?');
       expect(pagina.textContent).not.toContain('Coleta criada sem enviar convites');

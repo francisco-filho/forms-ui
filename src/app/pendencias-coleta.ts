@@ -4,7 +4,6 @@ export interface PendenciaColeta {
   mensagem: string;
   formularioId?: string;
   perguntaId?: string;
-  local?: string;
 }
 
 export function validarColeta({ finalidade, formularios }: RascunhoEmMemoria): PendenciaColeta[] {
@@ -83,19 +82,26 @@ export function mapearPendenciasApi(
     const formulario = rascunhoEnviado.formularios[Number(indiceFormulario)];
     if (!formulario) return [];
     const pergunta = formulario.campos[Number(indicePergunta)];
-    const localFormulario =
-      formulario.titulo.trim() || `Formulário ${Number(indiceFormulario) + 1}`;
     return [
       {
         formularioId: formulario.id,
         perguntaId: pergunta?.id,
-        local: pergunta
-          ? `${localFormulario} — Pergunta ${Number(indicePergunta) + 1}`
-          : localFormulario,
         mensagem: mensagemDaPropriedade(propriedade, !!pergunta),
       },
     ];
   });
+}
+
+export function localizarItens({ formularios }: RascunhoEmMemoria): ReadonlyMap<string, string> {
+  const locais = new Map<string, string>();
+  formularios.forEach((formulario, indiceFormulario) => {
+    const localFormulario = formulario.titulo.trim() || `Formulário ${indiceFormulario + 1}`;
+    locais.set(formulario.id, localFormulario);
+    formulario.campos.forEach((pergunta, indicePergunta) => {
+      locais.set(pergunta.id, `${localFormulario} — Pergunta ${indicePergunta + 1}`);
+    });
+  });
+  return locais;
 }
 
 function mensagemDaPropriedade(propriedade: string | undefined, pergunta: boolean): string {

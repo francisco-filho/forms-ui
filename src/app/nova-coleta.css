@@ -1,3 +1,7 @@
+.definicao-coleta {
+  min-width: 0;
+}
+
 .question-label {
   margin-bottom: 8px;
 }
