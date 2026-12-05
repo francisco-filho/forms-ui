@@ -1,6 +1,6 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormularioService, DefinicaoConvite, FormularioPublicado, mensagemErroConvite } from './formulario.service';
+import { Campo, FormularioService, DefinicaoConvite, FormularioPublicado, Opcao, mensagemErroConvite } from './formulario.service';
 
 @Component({
   selector: 'app-root',
@@ -17,6 +17,8 @@ export class App implements OnInit {
   protected readonly encerrada = signal(false);
   protected readonly concluindo = signal(false);
   protected readonly aviso = signal('');
+  protected readonly respostas = signal<Record<string, Record<string, { texto: string; opcoes: string[] }>>>({});
+  protected readonly opcoesRemotas = signal<Record<string, { opcoes: Opcao[]; carregando: boolean; erro: boolean }>>({});
   protected credencial = '';
   private coletaId = '';
 
@@ -66,6 +68,86 @@ export class App implements OnInit {
   protected selecionarFormulario(formularioId: string): void {
     this.formularioAtivoId.set(formularioId);
     this.aviso.set('');
+  }
+
+  protected valor(campo: Campo): { texto: string; opcoes: string[] } {
+    return this.respostas()[this.formularioAtivoId() ?? '']?.[campo.id] ?? { texto: '', opcoes: [] };
+  }
+
+  protected alterarTexto(campo: Campo, texto: string): void {
+    this.atualizarValor(campo, { ...this.valor(campo), texto });
+  }
+
+  protected alterarOpcao(campo: Campo, opcaoId: string, selecionado: boolean): void {
+    const atuais = this.valor(campo).opcoes;
+    const opcao = this.opcoesPara(campo).find((item) => item.id === opcaoId);
+    const declaracao = opcao?.classificacao !== 'COMUM';
+    const novo = selecionado
+      ? declaracao ? [opcaoId] : [...atuais.filter((id) => this.classificacaoOpcao(campo, id) === 'COMUM'), opcaoId]
+      : atuais.filter((id) => id !== opcaoId);
+    this.atualizarValor(campo, { ...this.valor(campo), opcoes: [...new Set(novo)] });
+  }
+
+  protected atualizarSelecao(campo: Campo, event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const selecionadas = Array.from(select.selectedOptions).map((option) => option.value);
+    const especiais = selecionadas.filter((id) => this.classificacaoOpcao(campo, id) !== 'COMUM');
+    this.atualizarValor(campo, { ...this.valor(campo), opcoes: especiais.length ? especiais.slice(0, 1) : selecionadas });
+  }
+
+  protected aoInteragirComOpcoes(campo: Campo): void {
+    const formularioId = this.formularioAtivoId();
+    if (!formularioId || campo.disponibilizacao !== 'SOB_DEMANDA' || this.opcoesRemotas()[this.chaveOpcao(formularioId, campo.id)]) return;
+    const chave = this.chaveOpcao(formularioId, campo.id);
+    this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes: [], carregando: true, erro: false } }));
+    this.formulariosApi.opcoes(this.coletaId, formularioId, campo.id, this.credencial).subscribe({
+      next: (opcoes) => this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes, carregando: false, erro: false } })),
+      error: () => this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes: [], carregando: false, erro: true } })),
+    });
+  }
+
+  protected tentarOpcoesNovamente(campo: Campo): void {
+    const formularioId = this.formularioAtivoId();
+    if (!formularioId) return;
+    this.opcoesRemotas.update((atuais) => {
+      const { [this.chaveOpcao(formularioId, campo.id)]: _, ...resto } = atuais;
+      return resto;
+    });
+    this.aoInteragirComOpcoes(campo);
+  }
+
+  protected opcoesPara(campo: Campo): Opcao[] {
+    if (campo.disponibilizacao !== 'SOB_DEMANDA') return campo.opcoes ?? [];
+    const formularioId = this.formularioAtivoId() ?? '';
+    return this.opcoesRemotas()[this.chaveOpcao(formularioId, campo.id)]?.opcoes ?? [];
+  }
+
+  protected statusOpcoes(campo: Campo): 'carregando' | 'erro' | 'pronto' | 'aguardando' {
+    if (campo.disponibilizacao !== 'SOB_DEMANDA') return 'pronto';
+    const estado = this.opcoesRemotas()[this.chaveOpcao(this.formularioAtivoId() ?? '', campo.id)];
+    return estado?.carregando ? 'carregando' : estado?.erro ? 'erro' : estado ? 'pronto' : 'aguardando';
+  }
+
+  protected limiteSelecao(campo: Campo): string {
+    const limites = [campo.minimoSelecoes ? `mínimo ${campo.minimoSelecoes}` : '', campo.maximoSelecoes ? `máximo ${campo.maximoSelecoes}` : ''].filter(Boolean);
+    return limites.join(' · ');
+  }
+
+  private classificacaoOpcao(campo: Campo, id: string): string | undefined {
+    return this.opcoesPara(campo).find((opcao) => opcao.id === id)?.classificacao;
+  }
+
+  private chaveOpcao(formularioId: string, campoId: string): string {
+    return `${formularioId}:${campoId}`;
+  }
+
+  private atualizarValor(campo: Campo, valor: { texto: string; opcoes: string[] }): void {
+    const formularioId = this.formularioAtivoId();
+    if (!formularioId) return;
+    this.respostas.update((atuais) => ({
+      ...atuais,
+      [formularioId]: { ...atuais[formularioId], [campo.id]: valor },
+    }));
   }
 
   protected carregarDefinicao(): void {

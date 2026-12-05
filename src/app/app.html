@@ -96,10 +96,44 @@
           <div class="state-banner complete-banner" role="status"><span class="state-icon">✓</span><div><strong>Formulário concluído</strong><p>As respostas enviadas não podem ser alteradas.</p></div></div>
         }
         @for (campo of formulario.campos; track campo.id) {
-          <article class="question-card">
-            <h3>{{ campo.rotulo }} @if (campo.obrigatorio) { <span class="required-star" aria-hidden="true">*</span> }</h3>
-            <p class="field-kind">{{ tipoPergunta(campo.tipo) }}</p>
-            <p class="muted-copy">O campo de resposta será exibido aqui.</p>
+          <article class="question-card" [attr.id]="'question-' + campo.id">
+            <label class="question-label" [attr.for]="campo.tipo.startsWith('TEXTO') ? 'field-' + campo.id : null">
+              {{ campo.rotulo }} @if (campo.obrigatorio) { <span class="required-star" aria-hidden="true">*</span> }
+            </label>
+            <p class="field-kind">{{ tipoPergunta(campo.tipo) }}{{ campo.obrigatorio ? ' · Obrigatória' : ' · Opcional' }}</p>
+            @if (campo.tipo === 'TEXTO_CURTO') {
+              <input class="text-control" [id]="'field-' + campo.id" type="text" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, $any($event.target).value)" />
+            } @else if (campo.tipo === 'TEXTO_AMPLO') {
+              <textarea class="text-control text-area" [id]="'field-' + campo.id" rows="5" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, $any($event.target).value)"></textarea>
+            } @else {
+              @if (campo.tipo === 'SELECAO_MULTIPLA' && limiteSelecao(campo)) { <p class="selection-hint">Escolha {{ limiteSelecao(campo) }}</p> }
+              @if (campo.apresentacao === 'COMBOBOX') {
+                <select class="text-control option-select" [multiple]="campo.tipo === 'SELECAO_MULTIPLA'" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (focus)="aoInteragirComOpcoes(campo)" (change)="atualizarSelecao(campo, $event)">
+                  @if (campo.tipo === 'SELECAO_UNICA') { <option value="">{{ statusOpcoes(campo) === 'aguardando' ? 'Interaja para carregar opções' : 'Selecione uma opção' }}</option> }
+                  @for (opcao of opcoesPara(campo); track opcao.id) {
+                    <option [value]="opcao.id" [selected]="valor(campo).opcoes.includes(opcao.id)">{{ opcao.rotulo }}</option>
+                  }
+                </select>
+                @if (statusOpcoes(campo) === 'carregando') { <p class="options-state" role="status">Carregando opções…</p> }
+                @if (statusOpcoes(campo) === 'erro') { <div class="options-error" role="alert"><span>Não foi possível carregar as opções.</span><button type="button" (click)="tentarOpcoesNovamente(campo)">Tentar novamente</button></div> }
+              } @else if (statusOpcoes(campo) === 'aguardando') {
+                <p class="options-state">As opções não estão disponíveis neste campo.</p>
+              } @else if (statusOpcoes(campo) === 'carregando') {
+                <p class="options-state" role="status">Carregando opções…</p>
+              } @else if (statusOpcoes(campo) === 'erro') {
+                <div class="options-error" role="alert"><span>Não foi possível carregar as opções.</span><button type="button" (click)="tentarOpcoesNovamente(campo)">Tentar novamente</button></div>
+              } @else {
+                <div class="option-list" [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : null" [attr.aria-label]="campo.rotulo">
+                  @for (opcao of opcoesPara(campo); track opcao.id) {
+                    <label class="option-item" [class.declaration-option]="opcao.classificacao !== 'COMUM'">
+                      <input [type]="campo.tipo === 'SELECAO_UNICA' ? 'radio' : 'checkbox'" [name]="'field-' + campo.id" [value]="opcao.id" [checked]="valor(campo).opcoes.includes(opcao.id)" [disabled]="somenteLeitura" [required]="campo.obrigatorio && $index === 0" (change)="alterarOpcao(campo, opcao.id, $any($event.target).checked)" />
+                      <span>{{ opcao.rotulo }}</span>
+                    </label>
+                  }
+                </div>
+              }
+            }
+            @if (!somenteLeitura) { <p class="field-error" [attr.id]="'error-' + campo.id" aria-live="polite"></p> }
           </article>
         }
       }
