@@ -47,6 +47,11 @@ export interface ValorResposta {
   opcaoIds?: string[];
 }
 
+export interface RespostaDefinitiva {
+  versaoId: string;
+  respostas: ValorResposta[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class FormularioService {
   private readonly http = inject(HttpClient);
@@ -62,6 +67,13 @@ export class FormularioService {
   opcoes(coletaId: string, formularioId: string, campoId: string, credencial: string): Observable<Opcao[]> {
     return this.http.get<Opcao[]>(
       this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/campos/${encodeURIComponent(campoId)}/opcoes`),
+      { headers: this.cabecalho(credencial), cache: 'no-store' },
+    );
+  }
+
+  consultarResposta(coletaId: string, formularioId: string, credencial: string): Observable<RespostaDefinitiva> {
+    return this.http.get<RespostaDefinitiva>(
+      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/resposta`),
       { headers: this.cabecalho(credencial), cache: 'no-store' },
     );
   }

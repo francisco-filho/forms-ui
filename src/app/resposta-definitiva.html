@@ -1,0 +1,33 @@
+@let consulta = estado();
+@if (consulta.tipo === 'carregando') {
+  <p role="status">Carregando as respostas enviadas…</p>
+} @else if (consulta.tipo === 'erro') {
+  <p role="alert">Não foi possível carregar as respostas enviadas.</p>
+  <button type="button" class="secondary-button" (click)="tentarNovamente()">Tentar novamente</button>
+} @else if (consulta.tipo === 'pronto') {
+  <dl>
+    @for (item of consulta.campos; track item.campo.id) {
+      <div class="question-card">
+        <dt class="question-label">{{ item.campo.rotulo }}</dt>
+        <dd>
+          @if (item.texto !== undefined) {
+            <p class="resposta-textual">{{ item.texto }}</p>
+          } @else if (item.opcoes; as opcoes) {
+            <ul>
+              @for (rotulo of opcoes; track $index) {
+                <li>{{ rotulo }}</li>
+              }
+            </ul>
+          } @else if (item.erroOpcoes) {
+            <p>Não foi possível exibir as opções selecionadas.</p>
+          } @else {
+            <p>Sem resposta</p>
+          }
+        </dd>
+      </div>
+    }
+  </dl>
+  @if (consulta.erroOpcoes) {
+    <button type="button" class="secondary-button" (click)="tentarNovamente()">Recarregar opções</button>
+  }
+}

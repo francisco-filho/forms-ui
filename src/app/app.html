@@ -90,11 +90,25 @@
         <div class="form-heading">
           <span class="eyebrow">{{ formulario.titulo || 'Formulário' }}</span>
           @if (formulario.descricao) { <h2>{{ formulario.descricao }}</h2> }
-          <p>Responda às perguntas abaixo. <span class="required-note">* Obrigatória</span></p>
+          @if (!somenteLeitura) {
+            <p>Responda às perguntas abaixo. <span class="required-note">* Obrigatória</span></p>
+          }
         </div>
         @if (formulario.formularioConcluido) {
           <div class="state-banner complete-banner" role="status"><span class="state-icon">✓</span><div><strong>Formulário concluído</strong><p>As respostas enviadas não podem ser alteradas.</p></div></div>
+          <app-resposta-definitiva
+            [coletaId]="coleta.coletaId"
+            [formulario]="formulario"
+            [credencial]="credencial"
+          />
+        } @else {
+          <ng-container *ngTemplateOutlet="camposTemplate"></ng-container>
         }
+      }
+    </ng-template>
+
+    <ng-template #camposTemplate>
+      @if (formularioAtivo; as formulario) {
         @for (campo of formulario.campos; track campo.id) {
           <article class="question-card" [attr.id]="'question-' + campo.id">
             <label class="question-label" [attr.for]="campo.tipo.startsWith('TEXTO') ? 'field-' + campo.id : null">

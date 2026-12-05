@@ -2,10 +2,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { Campo, FormularioService, DefinicaoConvite, FormularioPublicado, Opcao, ValorResposta, mensagemErroConvite } from './formulario.service';
+import { RespostaDefinitivaView } from './resposta-definitiva';
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, NgTemplateOutlet],
+  imports: [DatePipe, NgTemplateOutlet, RespostaDefinitivaView],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

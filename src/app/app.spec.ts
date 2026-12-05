@@ -2,7 +2,7 @@ import { of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
-import { DefinicaoConvite, FormularioService } from './formulario.service';
+import { DefinicaoConvite, FormularioService, RespostaDefinitiva } from './formulario.service';
 
 const fixtureDefinition: DefinicaoConvite = {
   coletaId: 'coleta-1',
@@ -31,13 +31,14 @@ describe('App', () => {
       { id: 'opt-3', rotulo: 'Produto', classificacao: 'COMUM' as const },
     ])),
     submeter: vi.fn(() => of({ formularioConcluido: true, participacaoCompleta: true })),
-
+    consultarResposta: vi.fn(() => of<RespostaDefinitiva>({ versaoId: 'versao-1', respostas: [] })),
   };
 
   beforeEach(async () => {
     window.history.replaceState(null, '', '/coletas/coleta-1/formulario#segredo');
     api.consultar.mockClear();
     api.opcoes.mockClear();
+    api.consultarResposta.mockReset();
     api.submeter.mockReset();
     api.submeter.mockReturnValue(of({ formularioConcluido: true, participacaoCompleta: true }));
     await TestBed.configureTestingModule({
@@ -57,6 +58,55 @@ describe('App', () => {
     expect(compiled.textContent).toContain('Identificada');
     expect(compiled.querySelector('input[type="text"]')).toBeTruthy();
     expect(compiled.querySelector('select')).toBeTruthy();
+    expect(api.consultarResposta).not.toHaveBeenCalled();
+  });
+
+  it('loads definitive answers in read-only mode, resolving labels of on-demand options', async () => {
+    const [formulario] = fixtureDefinition.formularios;
+    api.consultar.mockReturnValueOnce(of({
+      ...fixtureDefinition,
+      participacaoCompleta: true,
+      formularios: [{ ...formulario, formularioConcluido: true }],
+    }));
+    api.consultarResposta.mockReturnValueOnce(of({
+      versaoId: 'versao-1',
+      respostas: [
+        { campoId: 'texto-1', valor: 'Texto enviado\nSegunda linha' },
+        { campoId: 'opcoes-1', opcaoIds: ['opt-2'] },
+      ],
+    }));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(api.consultarResposta).toHaveBeenCalledWith('coleta-1', 'form-1', 'segredo');
+    expect(api.opcoes).toHaveBeenCalledWith('coleta-1', 'form-1', 'opcoes-1', 'segredo');
+    expect(root.querySelector('.resposta-textual')?.textContent).toBe('Texto enviado\nSegunda linha');
+    expect(root.textContent).toContain('Não se aplica');
+    expect(root.textContent).not.toContain('opt-2');
+    expect(root.querySelector('input, textarea, select, .submit-button')).toBeNull();
+  });
+
+  it('keeps completion visible and allows a retry when definitive answers fail to load', async () => {
+    const [formulario] = fixtureDefinition.formularios;
+    api.consultar.mockReturnValueOnce(of({
+      ...fixtureDefinition,
+      formularios: [{ ...formulario, formularioConcluido: true }],
+    }));
+    api.consultarResposta.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Formulário concluído');
+    expect(root.textContent).toContain('Não foi possível carregar as respostas enviadas');
+    expect(root.textContent).not.toContain('Sem resposta');
+    root.querySelector<HTMLButtonElement>('app-resposta-definitiva button')!.click();
+    await fixture.whenStable();
+
+    expect(api.consultarResposta).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain('Sem resposta');
   });
 
   it('preserves the invitation fragment so the page can reopen after a reload', async () => {
