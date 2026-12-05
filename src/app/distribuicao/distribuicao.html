@@ -7,10 +7,9 @@
     </div>
   </header>
 
+  <p class="anuncio" [class.state-banner]="anuncio()" role="status">{{ anuncio() }}</p>
+
   @switch (estado()) {
-    @case ('carregando') {
-      <p class="state-banner" role="status">Carregando a distribuição…</p>
-    }
     @case ('indisponivel') {
       <p class="state-banner" role="alert">
         Esta distribuição não está disponível. Verifique o link privado da Coleta.
@@ -19,7 +18,18 @@
     @case ('erro') {
       <div class="form-panel single-panel">
         <p role="alert">Não foi possível consultar a distribuição da Coleta.</p>
-        <button class="secondary-button" type="button" (click)="consultar()">
+        <button class="secondary-button" type="button" (click)="consultarNovamente()">
+          Consultar novamente
+        </button>
+      </div>
+    }
+    @case ('incerta') {
+      <div class="form-panel single-panel">
+        <p role="alert">
+          Não foi possível confirmar a situação da tentativa. A edição e o envio ficam indisponíveis
+          até uma consulta bem-sucedida.
+        </p>
+        <button class="secondary-button" type="button" (click)="consultarNovamente()">
           Consultar novamente
         </button>
       </div>
@@ -36,7 +46,7 @@
         </div>
         @if (emPreparacao()) {
           <form (submit)="salvar($event)" novalidate>
-            <fieldset aria-label="Lista de destinatários" [disabled]="salvando()">
+            <fieldset aria-label="Lista de destinatários" [disabled]="gravacao() !== null">
               <ol class="editor-emails">
                 @for (item of rascunho(); track item.id; let indice = $index) {
                   <li>
@@ -47,7 +57,10 @@
                       <input
                         #campoEmail
                         class="text-control"
-                        type="email"
+                        type="text"
+                        inputmode="email"
+                        autocapitalize="none"
+                        spellcheck="false"
                         [id]="'email-' + item.id"
                         [value]="item.email"
                         [attr.aria-invalid]="errosCampos().has(indice) ? 'true' : null"
@@ -76,23 +89,51 @@
               <button #botaoAdicionar class="secondary-button" type="button" (click)="adicionar()">
                 Adicionar e-mail
               </button>
-              <div class="submit-row">
-                <button class="submit-button" type="submit" [disabled]="!alterada()">
+              <div class="acoes-distribuicao">
+                <button class="secondary-button" type="submit" [disabled]="!alterada()">
                   Salvar lista
                 </button>
+                <div class="acao-envio">
+                  <p id="aviso-tentativa">
+                    Há uma única tentativa. Após iniciá-la, não será possível alterar a lista nem
+                    reenviar, mesmo em caso de falha.
+                  </p>
+                  <p id="estado-lista" class="submit-message" role="status">
+                    @if (alterada()) {
+                      Salve as alterações da lista antes de enviar.
+                    }
+                  </p>
+                  <button
+                    class="submit-button"
+                    type="button"
+                    [disabled]="alterada() || gravacao() !== null"
+                    aria-describedby="aviso-tentativa estado-lista"
+                    (click)="enviar()"
+                  >
+                    Enviar convites
+                  </button>
+                </div>
               </div>
             </fieldset>
           </form>
-          <p class="submit-message" role="status">
-            {{ salvando() ? 'Salvando a lista…' : aviso() }}
-          </p>
-          <p class="field-error" role="alert">{{ erro() }}</p>
+          <div class="field-error" role="alert">{{ erro() }}</div>
         } @else {
+          <p class="nota-despacho">
+            A aceitação pelo servidor de e-mail não garante a chegada à caixa de entrada.
+          </p>
           <ul class="lista-destinatarios">
             @for (destinatario of distribuicao()?.destinatarios; track $index) {
-              <li>{{ destinatario.email }}</li>
+              <li>
+                <strong>{{ destinatario.email }}</strong>
+                <span>{{ rotulosEnvio[destinatario.situacaoEnvio] }}</span>
+              </li>
             }
           </ul>
+          @if (distribuicao()?.situacao === 'EM_ENVIO') {
+            <button class="secondary-button" type="button" (click)="atualizarSituacao()">
+              Atualizar situação
+            </button>
+          }
         }
       </section>
     }

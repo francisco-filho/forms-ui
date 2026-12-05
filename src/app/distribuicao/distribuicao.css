@@ -23,7 +23,32 @@
 }
 
 .lista-destinatarios li {
+  display: grid;
+  gap: 4px;
   overflow-wrap: anywhere;
+}
+
+.nota-despacho {
+  margin-bottom: 16px;
+}
+
+.acao-envio {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #edf0ee;
+}
+
+.acao-envio button {
+  margin-top: 10px;
+}
+
+.acao-envio .submit-message:empty {
+  min-height: 0;
+}
+
+.field-error[role='alert']:empty {
+  display: block;
+  margin: 0;
 }
 
 button:disabled,

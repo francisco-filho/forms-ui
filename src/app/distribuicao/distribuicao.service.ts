@@ -56,6 +56,23 @@ export class DistribuicaoService {
       );
   }
 
+  enviar(acesso: AcessoDistribuicao): Observable<Distribuicao> {
+    return this.http
+      .post<unknown>(this.url(acesso, 'envio'), null, {
+        ...this.opcoes(acesso),
+        observe: 'response',
+      })
+      .pipe(
+        map(({ status, body }) => {
+          const distribuicao = lerDistribuicao(body);
+          if (status !== 200 || distribuicao.situacao === 'EM_PREPARACAO') {
+            throw new Error('Tentativa de envio não confirmada.');
+          }
+          return distribuicao;
+        }),
+      );
+  }
+
   private url({ coletaId }: AcessoDistribuicao, operacao: string): string {
     return this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/${operacao}`);
   }

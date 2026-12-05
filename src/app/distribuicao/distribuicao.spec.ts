@@ -55,13 +55,17 @@ describe('Distribuição da Coleta', () => {
   }
 
   function campos(): HTMLInputElement[] {
-    return Array.from(pagina.querySelectorAll('input[type="email"]'));
+    return Array.from(pagina.querySelectorAll('input[inputmode="email"]'));
+  }
+
+  function buscarBotao(rotulo: string): HTMLButtonElement | undefined {
+    return Array.from(pagina.querySelectorAll('button')).find(
+      (elemento) => elemento.textContent?.trim() === rotulo,
+    );
   }
 
   function botao(rotulo: string): HTMLButtonElement {
-    const encontrado = Array.from(pagina.querySelectorAll('button')).find(
-      (elemento) => elemento.textContent?.trim() === rotulo,
-    );
+    const encontrado = buscarBotao(rotulo);
     if (!encontrado) throw new Error(`Botão não encontrado: ${rotulo}`);
     return encontrado;
   }
@@ -174,6 +178,19 @@ describe('Distribuição da Coleta', () => {
     expect(pagina.querySelector('button')).toBeNull();
   });
 
+  async function abrirEmPreparacao(...emails: string[]): Promise<void> {
+    await abrir();
+    requisicao('GET', 'distribuicao').flush(emPreparacao(...emails));
+    await estabilizar();
+  }
+
+  function semEdicaoNemEnvio(): void {
+    expect(campos()).toHaveLength(0);
+    expect(buscarBotao('Salvar lista')).toBeUndefined();
+    expect(buscarBotao('Adicionar e-mail')).toBeUndefined();
+    expect(buscarBotao('Enviar convites')).toBeUndefined();
+  }
+
   it('preserva a edição rejeitada no salvamento e associa a pendência ao campo', async () => {
     await abrir();
     requisicao('GET', 'distribuicao').flush(
@@ -197,4 +214,236 @@ describe('Distribuição da Coleta', () => {
     ).toContain('Revise este endereço');
     expect(pagina.textContent).not.toContain('Lista salva');
   });
+
+  it('indica lista vazia, lista inválida e edições não salvas sem iniciar a tentativa', async () => {
+    await abrirEmPreparacao();
+    botao('Enviar convites').click();
+    await estabilizar();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+      'pelo menos um destinatário',
+    );
+
+    botao('Adicionar e-mail').click();
+    await estabilizar();
+    editar(0, 'ana@dominio');
+    await estabilizar();
+    expect(pagina.textContent).toContain('Salve as alterações da lista antes de enviar');
+    const enviar = botao('Enviar convites');
+    expect(enviar.disabled).toBe(true);
+    enviar.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+
+    botao('Salvar lista').click();
+    requisicao('PUT', 'destinatarios').flush(null, { status: 204, statusText: 'No Content' });
+    await estabilizar();
+    botao('Enviar convites').click();
+    await estabilizar();
+    expect(campos()[0].getAttribute('aria-invalid')).toBe('true');
+    expect(pagina.textContent).toContain('Informe um endereço de e-mail válido');
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+
+    editar(0, 'ana@example.test');
+    await estabilizar();
+    botao('Salvar lista').click();
+    requisicao('PUT', 'destinatarios').flush(null, { status: 204, statusText: 'No Content' });
+    await estabilizar();
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(encerrada(['ana@example.test', 'ACEITO_SMTP']));
+    await estabilizar();
+    semEdicaoNemEnvio();
+  });
+
+  it('associa 400 do envio ao índice da lista salva e mantém os valores para correção', async () => {
+    await abrirEmPreparacao('ana@example.test', 'bruno@example.test');
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(
+      { pendencias: ['destinatarios[1]'] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await estabilizar();
+    const [primeiro, segundo] = campos();
+    expect(primeiro.getAttribute('aria-invalid')).toBeNull();
+    expect(segundo.value).toBe('bruno@example.test');
+    expect(segundo.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      pagina.querySelector(`[id="${segundo.getAttribute('aria-describedby')}"]`)?.textContent,
+    ).toContain('Revise este endereço');
+    editar(1, 'novo@example.test');
+    await estabilizar();
+    expect(botao('Salvar lista').disabled).toBe(false);
+    expect(botao('Enviar convites').disabled).toBe(true);
+  });
+
+  it('indica prazo vencido na distribuição sem expor a mensagem bruta da API', async () => {
+    await abrirEmPreparacao('ana@example.test');
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(
+      { mensagem: 'Detalhe interno', pendencias: ['prazoParticipacao'] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await estabilizar();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+      'prazo de participação venceu',
+    );
+    expect(pagina.textContent).not.toContain('Detalhe interno');
+    expect(campos()[0].value).toBe('ana@example.test');
+    expect(campos()[0].getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('avisa sobre a tentativa única, bloqueia ações no POST e distingue os desfechos, inclusive ao reabrir', async () => {
+    const resultado = encerrada(
+      ['ana@example.test', 'ACEITO_SMTP'],
+      ['bruno@example.test', 'FALHA_DEFINITIVA'],
+      ['lia@example.test', 'NAO_CONFIRMADO'],
+      ['eva@example.test', 'NAO_DESPACHADO'],
+    );
+    await abrirEmPreparacao(...resultado.destinatarios.map(({ email }) => email));
+    const enviar = botao('Enviar convites');
+    expect(enviar.getAttribute('aria-describedby')).toContain('aviso-tentativa');
+    expect(pagina.querySelector('#aviso-tentativa')?.textContent).toMatch(
+      /única tentativa[\s\S]*nem\s+reenviar/,
+    );
+    enviar.click();
+    const envio = requisicao('POST', 'envio');
+    expect(envio.request.body).toBeNull();
+    await estabilizar();
+    expect(enviar.matches(':disabled')).toBe(true);
+    expect(campos()[0].matches(':disabled')).toBe(true);
+    expect(pagina.textContent).toContain('Enviando convites');
+    enviar.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+
+    function verificarDesfechos(): void {
+      semEdicaoNemEnvio();
+      expect(pagina.textContent).toContain('Tentativa de envio encerrada');
+      const itens = Array.from(pagina.querySelectorAll('ul li'), ({ children }) =>
+        Array.from(children, ({ textContent }) => textContent?.trim()),
+      );
+      expect(itens).toEqual([
+        ['ana@example.test', 'Aceito pelo servidor de e-mail'],
+        ['bruno@example.test', 'Falha definitiva no envio'],
+        ['lia@example.test', 'Envio não confirmado'],
+        ['eva@example.test', 'Despacho não iniciado'],
+      ]);
+      expect(pagina.textContent).toContain('não garante a chegada à caixa de entrada');
+      expect(pagina.textContent).not.toMatch(/convite-secreto|participação encerrada|respondeu/i);
+      expect(pagina.querySelector('a')).toBeNull();
+    }
+
+    envio.flush({
+      ...resultado,
+      estadoParticipacao: 'ABERTA',
+      destinatarios: resultado.destinatarios.map((destinatario) => ({
+        ...destinatario,
+        linkConvite: 'convite-secreto',
+        respondeu: true,
+      })),
+    });
+    await estabilizar();
+    verificarDesfechos();
+
+    await harness.navigateByUrl('/coletas/nova');
+    await abrir();
+    requisicao('GET', 'distribuicao').flush(resultado);
+    await estabilizar();
+    verificarDesfechos();
+  });
+
+  it('mantém somente consulta quando todos os envios falham com resposta 200', async () => {
+    await abrirEmPreparacao('ana@example.test', 'bruno@example.test');
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(
+      encerrada(
+        ['ana@example.test', 'FALHA_DEFINITIVA'],
+        ['bruno@example.test', 'FALHA_DEFINITIVA'],
+      ),
+    );
+    await estabilizar();
+    expect(pagina.textContent?.match(/Falha definitiva no envio/g)).toHaveLength(2);
+    semEdicaoNemEnvio();
+  });
+
+  it.each(['PUT', 'POST'])('reconsulta a distribuição após conflito no %s', async (metodo) => {
+    await abrirEmPreparacao('ana@example.test');
+    if (metodo === 'PUT') {
+      editar(0, 'marina@example.test');
+      await estabilizar();
+      botao('Salvar lista').click();
+    } else {
+      botao('Enviar convites').click();
+    }
+    requisicao(metodo, metodo === 'PUT' ? 'destinatarios' : 'envio').flush(
+      {},
+      { status: 409, statusText: 'Conflict' },
+    );
+    const consulta = requisicao('GET', 'distribuicao');
+    await estabilizar();
+    semEdicaoNemEnvio();
+    consulta.flush(encerrada(['ana@example.test', 'NAO_CONFIRMADO']));
+    await estabilizar();
+    expect(pagina.textContent).toContain('Envio não confirmado');
+    expect(pagina.textContent).not.toContain('marina@example.test');
+    semEdicaoNemEnvio();
+  });
+
+  it('consulta após perder a conexão no POST e permite atualizar os desfechos sem reenviar', async () => {
+    await abrirEmPreparacao('ana@example.test', 'bruno@example.test');
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').error(new ProgressEvent('error'));
+    requisicao('GET', 'distribuicao').flush({
+      situacao: 'EM_ENVIO',
+      destinatarios: [
+        { email: 'ana@example.test', situacaoEnvio: 'EM_DESPACHO' },
+        { email: 'bruno@example.test', situacaoEnvio: 'PENDENTE' },
+      ],
+    } satisfies Distribuicao);
+    await estabilizar();
+    expect(pagina.textContent).toContain('Tentativa de envio em andamento');
+    expect(pagina.textContent).toContain('Despacho em processamento');
+    expect(pagina.textContent).toContain('Aguardando despacho');
+    semEdicaoNemEnvio();
+
+    botao('Atualizar situação').click();
+    requisicao('GET', 'distribuicao').flush(
+      encerrada(['ana@example.test', 'NAO_CONFIRMADO'], ['bruno@example.test', 'NAO_DESPACHADO']),
+    );
+    await estabilizar();
+    expect(pagina.textContent).toContain('Envio não confirmado');
+    expect(pagina.textContent).toContain('Despacho não iniciado');
+    semEdicaoNemEnvio();
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+  });
+
+  it('só volta a oferecer envio explícito após confirmar o preparo por GET', async () => {
+    await abrirEmPreparacao('ana@example.test');
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(emPreparacao('ana@example.test'));
+    const estadoIncerto = requisicao('GET', 'distribuicao');
+    await estabilizar();
+    semEdicaoNemEnvio();
+    estadoIncerto.flush({}, { status: 503, statusText: 'Service Unavailable' });
+    await estabilizar();
+    semEdicaoNemEnvio();
+    expect(pagina.textContent).toContain('Não foi possível confirmar a situação da tentativa');
+    botao('Consultar novamente').click();
+    requisicao('GET', 'distribuicao').flush(emPreparacao('bruno@example.test'));
+    await estabilizar();
+    expect(campos()[0].value).toBe('bruno@example.test');
+    http.expectNone({ method: 'POST', url: `${baseApi}/envio` });
+
+    botao('Enviar convites').click();
+    requisicao('POST', 'envio').flush(encerrada(['bruno@example.test', 'ACEITO_SMTP']));
+    await estabilizar();
+    semEdicaoNemEnvio();
+  });
 });
+
+function encerrada(
+  ...itens: [string, Distribuicao['destinatarios'][number]['situacaoEnvio']][]
+): Distribuicao {
+  return {
+    situacao: 'ENVIO_ENCERRADO',
+    destinatarios: itens.map(([email, situacaoEnvio]) => ({ email, situacaoEnvio })),
+  };
+}

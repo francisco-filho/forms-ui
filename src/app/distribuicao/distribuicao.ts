@@ -1,6 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
+  DestroyRef,
+  ElementRef,
   Injector,
   OnInit,
   afterNextRender,
@@ -9,22 +11,34 @@ import {
   signal,
   viewChild,
   viewChildren,
-  ElementRef,
-  DestroyRef,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { Observable, Subject, distinctUntilChanged, filter, map, startWith, takeUntil } from 'rxjs';
-import { AcessoDistribuicao, Distribuicao, DistribuicaoService } from './distribuicao.service';
-import { lerPendencias } from './pendencias-distribuicao';
+import {
+  AcessoDistribuicao,
+  Destinatario,
+  Distribuicao,
+  DistribuicaoService,
+} from './distribuicao.service';
+import { lerPendencias, validarParaEnvio } from './pendencias-distribuicao';
 
 interface EmailEmEdicao {
   id: number;
   email: string;
 }
 
-type EstadoPagina = 'carregando' | 'indisponivel' | 'erro' | 'pronta';
+type EstadoPagina = 'carregando' | 'indisponivel' | 'erro' | 'pronta' | 'reconciliando' | 'incerta';
+type Gravacao = 'salvando' | 'enviando';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const rotulosEnvio: Record<Destinatario['situacaoEnvio'], string> = {
+  PENDENTE: 'Aguardando despacho',
+  EM_DESPACHO: 'Despacho em processamento',
+  ACEITO_SMTP: 'Aceito pelo servidor de e-mail',
+  FALHA_DEFINITIVA: 'Falha definitiva no envio',
+  NAO_CONFIRMADO: 'Envio não confirmado',
+  NAO_DESPACHADO: 'Despacho não iniciado',
+};
 
 @Component({
   selector: 'app-distribuicao',
@@ -46,10 +60,18 @@ export class DistribuicaoPage implements OnInit {
   protected readonly estado = signal<EstadoPagina>('carregando');
   protected readonly distribuicao = signal<Distribuicao | null>(null);
   protected readonly rascunho = signal<readonly EmailEmEdicao[]>([]);
-  protected readonly salvando = signal(false);
-  protected readonly aviso = signal('');
+  protected readonly gravacao = signal<Gravacao | null>(null);
+  private readonly aviso = signal('');
   protected readonly erro = signal('');
   protected readonly errosCampos = signal<ReadonlyMap<number, string>>(new Map());
+  protected readonly rotulosEnvio = rotulosEnvio;
+  protected readonly anuncio = computed(() => {
+    if (this.estado() === 'carregando') return 'Carregando a distribuição…';
+    if (this.estado() === 'reconciliando') return 'Consultando a situação da tentativa de envio…';
+    if (this.gravacao() === 'salvando') return 'Salvando a lista…';
+    if (this.gravacao() === 'enviando') return 'Enviando convites. Aguarde a confirmação…';
+    return this.aviso();
+  });
   protected readonly emPreparacao = computed(
     () => this.distribuicao()?.situacao === 'EM_PREPARACAO',
   );
@@ -79,34 +101,63 @@ export class DistribuicaoPage implements OnInit {
         this.acesso = uuid.test(acesso.coletaId) && acesso.credencial.trim() ? acesso : null;
         this.distribuicao.set(null);
         this.rascunho.set([]);
-        this.salvando.set(false);
-        this.consultar();
+        this.consultarEstado(false);
       });
   }
 
-  protected consultar(): void {
+  protected consultarNovamente(): void {
+    const estado = this.estado();
+    if (estado === 'erro' || estado === 'incerta') this.consultarEstado(estado === 'incerta');
+  }
+
+  protected atualizarSituacao(): void {
+    if (this.estado() === 'pronta' && this.distribuicao()?.situacao === 'EM_ENVIO') {
+      this.consultarEstado(true);
+    }
+  }
+
+  private consultarEstado(reconciliar: boolean): void {
     this.limparRetorno();
+    this.gravacao.set(null);
     if (!this.acesso) {
-      this.estado.set('indisponivel');
+      this.marcarIndisponivel();
       return;
     }
-    this.estado.set('carregando');
+    const preservarEdicao = reconciliar && this.emPreparacao() && this.alterada();
+    this.estado.set(reconciliar ? 'reconciliando' : 'carregando');
     this.noAcessoAtual(this.api.consultar(this.acesso)).subscribe({
-      next: (distribuicao) => {
-        this.distribuicao.set(distribuicao);
-        this.rascunho.set(distribuicao.destinatarios.map(({ email }) => this.novoItem(email)));
-        this.estado.set('pronta');
-      },
+      next: (distribuicao) => this.aplicarDistribuicao(distribuicao, preservarEdicao, reconciliar),
       error: (erro: unknown) => {
-        this.distribuicao.set(null);
-        this.rascunho.set([]);
-        this.estado.set(
-          erro instanceof HttpErrorResponse && [400, 404].includes(erro.status)
-            ? 'indisponivel'
-            : 'erro',
-        );
+        if (erro instanceof HttpErrorResponse && [400, 404].includes(erro.status)) {
+          this.marcarIndisponivel();
+        } else {
+          this.estado.set(reconciliar ? 'incerta' : 'erro');
+        }
       },
     });
+  }
+
+  private aplicarDistribuicao(
+    distribuicao: Distribuicao,
+    preservarEdicao: boolean,
+    anunciarPreparo: boolean,
+  ): void {
+    this.distribuicao.set(distribuicao);
+    if (distribuicao.situacao === 'EM_PREPARACAO') {
+      if (!preservarEdicao) {
+        this.rascunho.set(distribuicao.destinatarios.map(({ email }) => this.novoItem(email)));
+      }
+      if (anunciarPreparo)
+        this.aviso.set('A consulta confirmou que a Coleta ainda está em preparação.');
+    } else {
+      this.rascunho.set([]);
+      this.aviso.set(
+        distribuicao.situacao === 'EM_ENVIO'
+          ? 'Tentativa de envio em andamento.'
+          : 'Tentativa de envio encerrada. Consulte a situação por destinatário.',
+      );
+    }
+    this.estado.set('pronta');
   }
 
   protected adicionar(): void {
@@ -144,35 +195,72 @@ export class DistribuicaoPage implements OnInit {
     if (!acesso || !this.podeEditar() || !this.alterada()) return;
     const emails = this.rascunho().map(({ email }) => email);
     this.limparRetorno();
-    this.salvando.set(true);
+    this.gravacao.set('salvando');
     this.noAcessoAtual(this.api.salvar(acesso, emails)).subscribe({
       next: () => {
-        this.salvando.set(false);
+        this.gravacao.set(null);
         this.distribuicao.set({
           situacao: 'EM_PREPARACAO',
           destinatarios: emails.map((email) => ({ email, situacaoEnvio: 'PENDENTE' })),
         });
         this.aviso.set('Lista salva. Nenhum convite foi enviado.');
       },
-      error: (erro: unknown) => {
-        this.salvando.set(false);
-        if (erro instanceof HttpErrorResponse && erro.status === 404) {
-          this.distribuicao.set(null);
-          this.rascunho.set([]);
-          this.estado.set('indisponivel');
-        } else if (erro instanceof HttpErrorResponse && erro.status === 400) {
-          const pendencias = lerPendencias(erro.error, emails.length);
-          this.errosCampos.set(pendencias.campos);
-          this.erro.set(pendencias.geral || 'Revise os destinatários antes de salvar.');
-        } else {
-          this.erro.set('Não foi possível confirmar o salvamento da lista.');
-        }
-      },
+      error: (erro: unknown) =>
+        this.tratarFalhaDeGravacao(erro, emails.length, 'Revise os destinatários antes de salvar.'),
     });
   }
 
+  protected enviar(): void {
+    const acesso = this.acesso;
+    const distribuicao = this.distribuicao();
+    if (!acesso || !distribuicao || !this.podeEditar() || this.alterada()) return;
+
+    this.limparRetorno();
+    const emails = distribuicao.destinatarios.map(({ email }) => email);
+    const pendencias = validarParaEnvio(emails);
+    if (pendencias.geral) {
+      this.errosCampos.set(pendencias.campos);
+      this.erro.set(pendencias.geral);
+      return;
+    }
+
+    this.gravacao.set('enviando');
+    this.noAcessoAtual(this.api.enviar(acesso)).subscribe({
+      next: (resultado) => {
+        this.gravacao.set(null);
+        this.aplicarDistribuicao(resultado, false, false);
+      },
+      error: (erro: unknown) =>
+        this.tratarFalhaDeGravacao(
+          erro,
+          emails.length,
+          'Não foi possível iniciar o envio. Revise a distribuição.',
+        ),
+    });
+  }
+
+  private tratarFalhaDeGravacao(erro: unknown, total: number, mensagemPadrao: string): void {
+    this.gravacao.set(null);
+    if (erro instanceof HttpErrorResponse && erro.status === 404) {
+      this.marcarIndisponivel();
+    } else if (erro instanceof HttpErrorResponse && erro.status === 400) {
+      const pendencias = lerPendencias(erro.error, total);
+      this.errosCampos.set(pendencias.campos);
+      this.erro.set(pendencias.geral || mensagemPadrao);
+    } else {
+      // Um conflito ou erro sem confirmação pode ter deixado a lista ou a tentativa em outro estado.
+      this.consultarEstado(true);
+    }
+  }
+
+  private marcarIndisponivel(): void {
+    this.distribuicao.set(null);
+    this.rascunho.set([]);
+    this.estado.set('indisponivel');
+  }
+
   private podeEditar(): boolean {
-    return this.estado() === 'pronta' && this.emPreparacao() && !this.salvando();
+    return this.estado() === 'pronta' && this.emPreparacao() && !this.gravacao();
   }
 
   private novoItem(email: string): EmailEmEdicao {

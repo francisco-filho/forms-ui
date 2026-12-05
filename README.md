@@ -14,6 +14,8 @@ Once the server is running, open your browser and navigate to `http://localhost:
 
 To prepare a collection, open `http://localhost:4200/coletas/nova`. No sign-in is required, and the purpose, forms, and questions stay in memory until you submit. Start the API to browse the public option catalog or use **Criar Coleta** once the definition is valid. Editing is paused while the creation request is pending; if creation is not confirmed, you can continue editing the same draft. After confirmation, save the private link: it cannot be recovered and is not an invitation.
 
+To manage a collection's recipients, open the private link from the creation screen (`/coletas/{coletaId}/distribuicao#…`). Save the list first, then explicitly choose **Enviar convites**. Saving does not send anything. Once the attempt starts, the list becomes read-only and cannot be resent. Reopen the same link to check individual outcomes; acceptance by the mail server does not guarantee inbox delivery.
+
 ## Code scaffolding
 
 Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
