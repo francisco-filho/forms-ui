@@ -1,0 +1,100 @@
+<main class="page-shell">
+  @let pagina = estado();
+  <header class="intro-card">
+    <div class="intro-copy">
+      <span class="eyebrow">Tipos de Opções</span>
+      <h1>
+        @if (pagina.status === 'novo' || pagina.status === 'cadastrado') {
+          Cadastro de Tipo de Opções
+        } @else if (pagina.status === 'detalhe') {
+          {{ pagina.tipo.nome }}
+        } @else {
+          Detalhe do Tipo de Opções
+        }
+      </h1>
+    </div>
+    <a class="secondary-button" routerLink="/tipos-de-opcoes">Voltar ao catálogo</a>
+  </header>
+
+  <div class="form-panel single-panel space-y-4">
+    @if (erro()) {
+      <p class="field-error" role="alert">{{ erro() }}</p>
+    }
+    @switch (pagina.status) {
+      @case ('carregando') {
+        <p role="status">Carregando Tipo de Opções…</p>
+      }
+      @case ('falha') {
+        <p role="alert">Não foi possível consultar o Tipo de Opções.</p>
+        <button class="secondary-button" type="button" (click)="consultar()">
+          Tentar novamente
+        </button>
+      }
+      @case ('indisponivel') {
+        <p role="alert">Tipo de Opções indisponível.</p>
+      }
+      @case ('novo') {
+        <app-editor-tipo-opcoes
+          [salvando]="salvando()"
+          [pendencias]="pendencias()"
+          (salvar)="salvar($event)"
+          (alterarOpcoes)="limparPendenciasDeOpcoes()"
+        />
+      }
+      @case ('detalhe') {
+        <p>
+          Versão vigente: <span class="wrap-anywhere">{{ pagina.tipo.versaoId }}</span>
+        </p>
+        @if (pagina.podeEditar) {
+          <p>
+            A gravação cria uma nova versão para novas vinculações. Vinculações existentes não
+            mudam.
+          </p>
+          <app-editor-tipo-opcoes
+            [definicao]="pagina.tipo"
+            [salvando]="salvando()"
+            [pendencias]="pendencias()"
+            (salvar)="salvar($event)"
+            (alterarOpcoes)="limparPendenciasDeOpcoes()"
+          />
+        } @else {
+          <p>Disponibilização: {{ modos[pagina.tipo.disponibilizacao] }}</p>
+          <h2>Opções</h2>
+          <ol class="list-decimal space-y-2 pl-5">
+            @for (opcao of pagina.tipo.opcoes; track opcao.id) {
+              <li>
+                {{ opcao.rotulo }}
+                @if (opcao.classificacao !== 'COMUM') {
+                  — {{ classificacoes[opcao.classificacao] }}
+                }
+              </li>
+            }
+          </ol>
+        }
+      }
+      @case ('cadastrado') {
+        <h2 #confirmacao tabindex="-1">Tipo de Opções cadastrado</h2>
+        <p id="orientacao-link-tipo">
+          Guarde este link para editar o Tipo de Opções. Ele não poderá ser recuperado pelo
+          catálogo.
+        </p>
+        <label class="question-label" for="link-privado-tipo">Link privado do Tipo de Opções</label>
+        <input
+          #campoLink
+          id="link-privado-tipo"
+          class="text-control"
+          type="text"
+          readonly
+          [value]="pagina.link"
+          aria-describedby="orientacao-link-tipo"
+        />
+        <button class="secondary-button" type="button" (click)="copiarLink(campoLink)">
+          Copiar link privado
+        </button>
+      }
+    }
+    <p class="submit-message" role="status">
+      {{ salvando() ? 'Salvando a definição…' : aviso() }}
+    </p>
+  </div>
+</main>
