@@ -307,6 +307,13 @@ describe('Criação de Coleta', () => {
     expect(elemento<HTMLSelectElement>(seletor).value).toBe(regioes);
     expect(criar().disabled).toBe(false);
 
+    // O DOM de teste não submete implicitamente; verifique o cancelamento da ação padrão.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    elemento(busca).dispatchEvent(enter);
+    await fixture.whenStable();
+    expect(enter.defaultPrevented).toBe(true);
+    http.expectNone({ method: 'POST', url: rota });
+
     await acionar('Criar Coleta');
     const requisicao = http.expectOne({ method: 'POST', url: rota });
     expect(requisicao.request.headers.has('Authorization')).toBe(false);

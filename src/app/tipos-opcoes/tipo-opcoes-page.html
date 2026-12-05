@@ -13,7 +13,9 @@
         }
       </h1>
     </div>
-    <a class="secondary-button" routerLink="/tipos-de-opcoes">Voltar ao catálogo</a>
+    @if (!cadastroPendente()) {
+      <a class="secondary-button" routerLink="/tipos-de-opcoes">Voltar ao catálogo</a>
+    }
   </header>
 
   <div class="form-panel single-panel space-y-4">
@@ -94,7 +96,14 @@
       }
     }
     <p class="submit-message" role="status">
-      {{ salvando() ? 'Salvando a definição…' : aviso() }}
+      @if (cadastroPendente()) {
+        Aguarde a confirmação do cadastro antes de voltar ao catálogo. O link privado só é mostrado
+        aqui.
+      } @else if (salvando()) {
+        Salvando a definição…
+      } @else {
+        {{ aviso() }}
+      }
     </p>
   </div>
 </main>

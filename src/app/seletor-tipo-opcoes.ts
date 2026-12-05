@@ -33,6 +33,7 @@ function normalizar(nome: string): string {
           type="search"
           [id]="id() + '-busca'"
           (input)="busca.set(campoBusca.value)"
+          (keydown.enter)="$event.preventDefault()"
         />
         @let resultado = resultados();
         @if (!resultado.encontrados.length) {

@@ -19,6 +19,7 @@ export const routes: Routes = [
   {
     path: 'tipos-de-opcoes/novo',
     component: TipoOpcoesPage,
+    canDeactivate: [(pagina: TipoOpcoesPage) => !pagina.cadastroPendente()],
     title: 'Forms · Cadastrar Tipo de Opções',
   },
   {

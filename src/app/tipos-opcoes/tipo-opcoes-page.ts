@@ -6,6 +6,7 @@ import {
   Injector,
   OnInit,
   afterNextRender,
+  computed,
   inject,
   signal,
   viewChild,
@@ -88,6 +89,7 @@ export class TipoOpcoesPage implements OnInit {
 
   protected readonly estado = signal<Estado>({ status: 'carregando' });
   protected readonly salvando = signal(false);
+  readonly cadastroPendente = computed(() => this.estado().status === 'novo' && this.salvando());
   protected readonly aviso = signal('');
   protected readonly erro = signal('');
   protected readonly pendencias = signal<ReadonlyMap<string, string>>(new Map());

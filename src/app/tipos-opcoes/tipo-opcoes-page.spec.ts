@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { TipoOpcoesDetalhe } from './tipos-opcoes.service';
@@ -106,6 +106,12 @@ describe('Catálogo e edição de Tipos de Opções', () => {
     });
     await atualizar();
     expect(tela().querySelector('#link-privado-tipo')).toBeNull();
+    const router = TestBed.inject(Router);
+    expect(await router.navigateByUrl(catalogo)).toBe(false);
+    expect(router.url).toBe(novo);
+    expect(tela().querySelector(`a[href="${catalogo}"]`)).toBeNull();
+    expect(tela().querySelector('[role="status"]')?.textContent).toContain('Aguarde');
+    expect(cadastro.cancelled).toBe(false);
     cadastro.flush(
       { tipoOpcoesId: id, versaoId: tipo.versaoId, linkPrivado: link },
       { status: 201, statusText: 'Created' },
@@ -114,6 +120,7 @@ describe('Catálogo e edição de Tipos de Opções', () => {
     expect(tela().textContent).toContain('Tipo de Opções cadastrado');
     expect(campo('#link-privado-tipo').value).toBe(link);
     expect(tela().querySelector('form')).toBeNull();
+    expect(tela().querySelector(`a[href="${catalogo}"]`)?.textContent).toBe('Voltar ao catálogo');
 
     await harness.navigateByUrl(catalogo);
     const lista = esperarHttp('GET', catalogo);
@@ -129,6 +136,25 @@ describe('Catálogo e edição de Tipos de Opções', () => {
     expect(tela().querySelector('ol')?.textContent).toContain(opcao.rotulo);
     expect(tela().querySelector('form, a[href*="#"], #link-privado-tipo')).toBeNull();
     expect(tela().textContent).not.toContain(credencial);
+  });
+
+  it('libera a navegação após falha no cadastro sem apagar o rascunho ou confirmar o link', async () => {
+    await harness.navigateByUrl(novo);
+    preencher('#nome-tipo', tipo.nome);
+    preencher('#rotulo-tipo-0', opcao.rotulo);
+    clicar('Cadastrar Tipo de Opções');
+    esperarHttp('POST', catalogo).flush(null, { status: 503, statusText: 'Unavailable' });
+    await atualizar();
+
+    expect(tela().querySelector('[role="alert"]')?.textContent).toContain(
+      'Não foi possível confirmar',
+    );
+    expect(campo('#nome-tipo').value).toBe(tipo.nome);
+    expect(tela().querySelector('#link-privado-tipo')).toBeNull();
+    expect(tela().querySelector(`a[href="${catalogo}"]`)).not.toBeNull();
+    expect(await TestBed.inject(Router).navigateByUrl(catalogo)).toBe(true);
+    await atualizar();
+    esperarHttp('GET', catalogo).flush([]);
   });
 
   it('preserva o ID da opção mantida, omite o ID da nova e mostra a versão confirmada', async () => {
