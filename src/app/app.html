@@ -133,8 +133,14 @@
                 </div>
               }
             }
-            @if (!somenteLeitura) { <p class="field-error" [attr.id]="'error-' + campo.id" aria-live="polite"></p> }
+            @if (erroCampo(campo.id)) { <p class="field-error" [attr.id]="'field-error-' + campo.id" role="alert" tabindex="-1">{{ erroCampo(campo.id) }}</p> }
           </article>
+        }
+        @if (!somenteLeitura) {
+          <div class="submit-row">
+            <p class="submit-message" role="status" aria-live="polite">{{ aviso() }}</p>
+            <button class="submit-button" type="button" [disabled]="concluindo()" (click)="submeter()">{{ concluindo() ? 'Enviando…' : 'Enviar formulário' }}</button>
+          </div>
         }
       }
     </ng-template>
