@@ -59,6 +59,23 @@ describe('App', () => {
     expect(compiled.querySelector('select')).toBeTruthy();
   });
 
+  it('preserves the invitation fragment so the page can reopen after a reload', async () => {
+    const firstLoad = TestBed.createComponent(App);
+    firstLoad.detectChanges();
+    await firstLoad.whenStable();
+    firstLoad.destroy();
+
+    expect(window.location.hash).toBe('#segredo');
+
+    const secondLoad = TestBed.createComponent(App);
+    secondLoad.detectChanges();
+    await secondLoad.whenStable();
+
+    expect(api.consultar).toHaveBeenCalledTimes(2);
+    expect(api.consultar).toHaveBeenNthCalledWith(2, 'coleta-1', 'segredo');
+    expect((secondLoad.nativeElement as HTMLElement).textContent).toContain('Conhecer a equipe');
+  });
+
   it('loads on-demand choices only after interaction and shows a failed load as an error', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

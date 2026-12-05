@@ -27,9 +27,6 @@ export class App implements OnInit {
   ngOnInit(): void {
     this.coletaId = this.lerColetaId();
     this.credencial = decodeURIComponent(window.location.hash.slice(1));
-    if (this.credencial) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
     if (!this.coletaId || !this.credencial) {
       this.erro.set('Este convite não está disponível. Verifique o endereço ou solicite um novo convite.');
       this.carregando.set(false);
