@@ -3,33 +3,91 @@
     <div class="intro-copy">
       <span class="eyebrow">Coletas</span>
       <h1>Nova Coleta</h1>
-      <p>Informe a finalidade da coleta que você deseja preparar.</p>
+      <p>Informe a finalidade e configure os formulários da sua Coleta.</p>
     </div>
   </header>
 
-  <div class="form-panel single-panel">
-    <label class="question-label" for="finalidade">Finalidade da Coleta</label>
-    <textarea
-      #campoFinalidade
-      id="finalidade"
-      class="text-control text-area"
-      rows="5"
-      [value]="finalidade()"
-      (input)="finalidade.set(campoFinalidade.value)"
-    ></textarea>
-
-    <div class="submit-row">
-      <p id="motivo-criacao-desativada" class="submit-message">
-        Para criar a Coleta, ainda é necessário configurar os Formulários.
+  @if (linkPrivado(); as link) {
+    <section class="form-panel single-panel" aria-labelledby="confirmacao-criacao">
+      <h2 #confirmacao id="confirmacao-criacao" tabindex="-1">Coleta criada sem enviar convites</h2>
+      <p id="orientacao-link">
+        Guarde este link privado: não será possível recuperá-lo. Use-o para administrar a Coleta e
+        não o compartilhe como convite.
       </p>
-      <button
-        class="submit-button"
-        type="button"
-        disabled
-        aria-describedby="motivo-criacao-desativada"
-      >
-        Criar Coleta
+      <label class="question-label" for="link-privado">Link privado da Coleta</label>
+      <input
+        #campoLink
+        id="link-privado"
+        class="text-control"
+        type="text"
+        readonly
+        [value]="link"
+        aria-describedby="orientacao-link"
+      />
+      <button class="secondary-button" type="button" (click)="copiarLink(campoLink)">
+        Copiar link privado
       </button>
-    </div>
-  </div>
+      <p role="status">{{ avisoCopia() }}</p>
+    </section>
+  } @else {
+    <form [formGroup]="rascunho" (ngSubmit)="criar()" novalidate>
+      <fieldset class="definicao-coleta" aria-label="Definição da Coleta" [disabled]="enviando()">
+        <div class="form-panel single-panel">
+          <label class="question-label" for="finalidade">Finalidade da Coleta</label>
+          <textarea
+            id="finalidade"
+            class="text-control text-area"
+            rows="5"
+            required
+            [formControl]="rascunho.controls.finalidade"
+          ></textarea>
+        </div>
+
+        <app-configurador-coleta
+          [formularios]="rascunho.controls.formularios"
+          [pendencias]="pendenciasApi()"
+          [pendenciasLocais]="pendenciasLocais()"
+        />
+      </fieldset>
+
+      <div class="form-panel single-panel submit-panel">
+        @if (erro()) {
+          <div role="alert" class="creation-error">
+            <p>{{ erro() }}</p>
+            @if (pendenciasApi().length) {
+              <ul>
+                @for (pendencia of pendenciasApi(); track pendencia) {
+                  <li>
+                    @if (localDaPendencia(pendencia); as local) {
+                      <strong>{{ local }}:</strong>
+                    }
+                    {{ pendencia.mensagem }}
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+        }
+        <div class="submit-row">
+          <p id="estado-criacao" class="submit-message" role="status">
+            @if (enviando()) {
+              Enviando a definição da Coleta. A edição fica indisponível até a resposta.
+            } @else if (pendenciasLocais().length) {
+              Informe a finalidade e configure pelo menos um formulário. Todos os formulários
+              precisam ter perguntas válidas.
+            }
+          </p>
+          <button
+            class="submit-button"
+            id="criar-coleta"
+            type="submit"
+            [disabled]="!podeCriar()"
+            aria-describedby="estado-criacao"
+          >
+            {{ enviando() ? 'Criando Coleta…' : 'Criar Coleta' }}
+          </button>
+        </div>
+      </div>
+    </form>
+  }
 </main>

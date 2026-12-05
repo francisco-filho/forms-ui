@@ -1,0 +1,82 @@
+.form-navigation {
+  display: block;
+  overflow: visible;
+}
+
+.form-navigation h2 {
+  margin: 0 10px 10px;
+  font-weight: 650;
+}
+
+.form-list {
+  padding: 0;
+  list-style: none;
+}
+
+.form-list li + li {
+  margin-top: 12px;
+}
+
+.form-tab[aria-pressed='true'] {
+  background: #edf5f0;
+  font-weight: 700;
+  box-shadow: inset 3px 0 #316a59;
+}
+
+.form-tab {
+  overflow-wrap: anywhere;
+}
+
+.marcador-pendencia {
+  display: block;
+  color: #a54339;
+  font-size: 12px;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.editor-actions .secondary-button {
+  margin-top: 0;
+}
+
+.secondary-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.editor-fieldset {
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.editor-fieldset legend {
+  font-weight: 650;
+}
+
+.question-label {
+  margin: 10px 0 4px;
+}
+
+.editor-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.selection-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+}
+
+.opcoes-locais {
+  border: 1px solid #e6eae7;
+  border-radius: 9px;
+  padding: 8px 12px 12px;
+}

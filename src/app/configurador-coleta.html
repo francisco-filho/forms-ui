@@ -1,0 +1,292 @@
+<div class="form-layout">
+  <section class="form-navigation" aria-labelledby="lista-formularios">
+    <h2 id="lista-formularios">Formulários</h2>
+    @if (formularios().length) {
+      <ol class="form-list">
+        @for (
+          formulario of formularios().controls;
+          track formulario;
+          let i = $index, primeiro = $first, ultimo = $last
+        ) {
+          @let id = formulario.controls.id.value;
+          <li>
+            <button
+              type="button"
+              class="form-tab"
+              [id]="id"
+              [attr.aria-pressed]="ativo === formulario"
+              (click)="selecionar(formulario)"
+            >
+              <span class="tab-number" aria-hidden="true">{{ i + 1 }}</span>
+              <span>
+                <span>{{ nome(formulario) }}</span>
+                @if (temPendencias(id)) {
+                  <small class="marcador-pendencia">Com pendência</small>
+                }
+              </span>
+            </button>
+            <div class="editor-actions">
+              <button
+                type="button"
+                class="secondary-button"
+                [id]="id + '-mover--1'"
+                [attr.aria-label]="'Subir formulário ' + (i + 1)"
+                [disabled]="primeiro"
+                (click)="moverFormulario(i, -1)"
+              >
+                Subir
+              </button>
+              <button
+                type="button"
+                class="secondary-button"
+                [id]="id + '-mover-1'"
+                [attr.aria-label]="'Descer formulário ' + (i + 1)"
+                [disabled]="ultimo"
+                (click)="moverFormulario(i, 1)"
+              >
+                Descer
+              </button>
+              <button
+                type="button"
+                class="secondary-button"
+                [attr.aria-label]="'Remover formulário ' + (i + 1)"
+                (click)="removerFormulario(i)"
+              >
+                Remover
+              </button>
+            </div>
+          </li>
+        }
+      </ol>
+    }
+    <button
+      type="button"
+      class="secondary-button"
+      id="adicionar-formulario"
+      (click)="adicionarFormulario()"
+    >
+      Adicionar formulário
+    </button>
+  </section>
+
+  @if (ativo; as formulario) {
+    @let formularioId = formulario.controls.id.value;
+    <section class="form-panel" aria-labelledby="formulario-ativo">
+      <header class="form-heading">
+        <h2 id="formulario-ativo">{{ nome(formulario) }}</h2>
+        @for (item of pendenciasDoFormulario(formularioId); track item) {
+          <p class="field-error">{{ item.mensagem }}</p>
+        }
+      </header>
+      <label class="question-label" [for]="formularioId + '-titulo'">Título (opcional)</label>
+      <input
+        class="text-control"
+        type="text"
+        [id]="formularioId + '-titulo'"
+        [formControl]="formulario.controls.titulo"
+      />
+      <label class="question-label" [for]="formularioId + '-descricao'">Descrição (opcional)</label>
+      <textarea
+        class="text-control"
+        [id]="formularioId + '-descricao'"
+        [formControl]="formulario.controls.descricao"
+        rows="3"
+      ></textarea>
+
+      @for (
+        pergunta of formulario.controls.campos.controls;
+        track pergunta;
+        let j = $index, primeiro = $first, ultimo = $last
+      ) {
+        @let id = pergunta.controls.id.value;
+        @let tipo = pergunta.controls.tipo.value;
+        @let erros = pendenciasDaPergunta(id);
+        <fieldset
+          class="question-card editor-fieldset"
+          [attr.aria-describedby]="erros.length ? id + '-pendencias' : null"
+        >
+          <legend>Pergunta {{ j + 1 }}</legend>
+          <label class="question-label" [for]="id + '-rotulo'">Enunciado</label>
+          <input
+            class="text-control"
+            type="text"
+            [id]="id + '-rotulo'"
+            [formControl]="pergunta.controls.rotulo"
+            required
+          />
+          <label class="question-label" [for]="id + '-tipo'">Tipo da pergunta</label>
+          <select
+            class="text-control"
+            [id]="id + '-tipo'"
+            [formControl]="pergunta.controls.tipo"
+            (change)="ajustarApresentacao(pergunta)"
+          >
+            <option value="TEXTO_CURTO">Texto curto</option>
+            <option value="TEXTO_AMPLO">Texto amplo</option>
+            <option value="SELECAO_UNICA">Seleção única</option>
+            <option value="SELECAO_MULTIPLA">Seleção múltipla</option>
+          </select>
+          <label class="editor-checkbox">
+            <input type="checkbox" [formControl]="pergunta.controls.obrigatorio" />
+            Resposta obrigatória
+          </label>
+
+          @if (ehSelecao(tipo)) {
+            <label class="question-label" [for]="id + '-apresentacao'">Apresentação</label>
+            <select
+              class="text-control"
+              [id]="id + '-apresentacao'"
+              [formControl]="pergunta.controls.apresentacao"
+            >
+              @if (tipo === 'SELECAO_UNICA') {
+                <option value="BOTOES_RADIO">Botões de rádio</option>
+              } @else {
+                <option value="CAIXAS_SELECAO">Caixas de seleção</option>
+              }
+              <option value="COMBOBOX">
+                {{ tipo === 'SELECAO_UNICA' ? 'Combobox' : 'Combobox multisseleção' }}
+              </option>
+            </select>
+
+            @if (tipo === 'SELECAO_MULTIPLA') {
+              <div class="selection-limits">
+                <label class="question-label">
+                  Mínimo de escolhas (opcional)
+                  <input
+                    class="text-control"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [formControl]="pergunta.controls.minimoSelecoes"
+                  />
+                </label>
+                <label class="question-label">
+                  Máximo de escolhas (opcional)
+                  <input
+                    class="text-control"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [formControl]="pergunta.controls.maximoSelecoes"
+                  />
+                </label>
+              </div>
+            }
+
+            <label class="question-label" [for]="id + '-origem-opcoes'">Origem das opções</label>
+            <select
+              class="text-control"
+              [id]="id + '-origem-opcoes'"
+              [formControl]="pergunta.controls.origemOpcoes"
+            >
+              <option value="LOCAL">Opções locais</option>
+              <option value="CATALOGO">Tipo de Opções do catálogo</option>
+            </select>
+            @if (pergunta.controls.origemOpcoes.value === 'CATALOGO') {
+              <app-seletor-tipo-opcoes
+                [id]="id + '-tipo-opcoes'"
+                [controle]="pergunta.controls.tipoOpcoesId"
+              />
+            } @else {
+              <fieldset class="editor-fieldset opcoes-locais">
+                <legend>Opções locais</legend>
+                @for (opcao of pergunta.controls.opcoes.controls; track opcao; let k = $index) {
+                  <label class="question-label" [for]="id + '-opcao-' + k">Opção {{ k + 1 }}</label>
+                  <input
+                    class="text-control"
+                    type="text"
+                    [id]="id + '-opcao-' + k"
+                    [formControl]="opcao.controls.rotulo"
+                    required
+                  />
+                  <label class="question-label" [for]="id + '-classificacao-' + k"
+                    >Classificação da opção {{ k + 1 }}</label
+                  >
+                  <select
+                    class="text-control"
+                    [id]="id + '-classificacao-' + k"
+                    [formControl]="opcao.controls.classificacao"
+                  >
+                    <option value="COMUM">Comum</option>
+                    <option value="NAO_SEI">Não sei</option>
+                    <option value="NAO_SE_APLICA">Não se aplica</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    [attr.aria-label]="'Remover opção ' + (k + 1)"
+                    (click)="removerOpcao(pergunta, k)"
+                  >
+                    Remover opção
+                  </button>
+                } @empty {
+                  <p>Adicione pelo menos uma opção local.</p>
+                }
+                <button
+                  type="button"
+                  class="secondary-button"
+                  [id]="id + '-adicionar'"
+                  (click)="adicionarOpcao(pergunta)"
+                >
+                  Adicionar opção
+                </button>
+              </fieldset>
+            }
+          }
+
+          @if (erros.length) {
+            <ul class="field-error" [id]="id + '-pendencias'">
+              @for (item of erros; track item) {
+                <li>{{ item.mensagem }}</li>
+              }
+            </ul>
+          }
+          <div class="editor-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              [id]="id + '-mover--1'"
+              [attr.aria-label]="'Subir pergunta ' + (j + 1)"
+              [disabled]="primeiro"
+              (click)="moverPergunta(formulario, j, -1)"
+            >
+              Subir
+            </button>
+            <button
+              type="button"
+              class="secondary-button"
+              [id]="id + '-mover-1'"
+              [attr.aria-label]="'Descer pergunta ' + (j + 1)"
+              [disabled]="ultimo"
+              (click)="moverPergunta(formulario, j, 1)"
+            >
+              Descer
+            </button>
+            <button
+              type="button"
+              class="secondary-button"
+              [attr.aria-label]="'Remover pergunta ' + (j + 1)"
+              (click)="removerPergunta(formulario, j)"
+            >
+              Remover pergunta
+            </button>
+          </div>
+        </fieldset>
+      } @empty {
+        <p>Adicione pelo menos uma pergunta a este formulário.</p>
+      }
+      <button
+        type="button"
+        class="secondary-button"
+        [id]="formularioId + '-adicionar'"
+        (click)="adicionarPergunta(formulario)"
+      >
+        Adicionar pergunta
+      </button>
+    </section>
+  } @else {
+    <section class="form-panel">
+      <p>Adicione um formulário para configurar as perguntas da Coleta.</p>
+    </section>
+  }
+</div>

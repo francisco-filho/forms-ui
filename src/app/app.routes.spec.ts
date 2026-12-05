@@ -83,7 +83,7 @@ describe('Collection routes', () => {
   it('keeps the creation action disabled after typing and describes the prerequisite', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
     const pagina: HTMLElement = fixture.nativeElement;
-    const botao = pagina.querySelector('button');
+    const botao = pagina.querySelector<HTMLButtonElement>('#criar-coleta');
     if (!botao) throw new Error('Botão de criação não encontrado');
 
     expect(botao.disabled).toBe(true);
@@ -94,7 +94,7 @@ describe('Collection routes', () => {
     expect(botao.disabled).toBe(true);
     const descricao = botao.getAttribute('aria-describedby');
     expect(pagina.querySelector(`[id="${descricao}"]`)?.textContent).toContain(
-      'ainda é necessário configurar os Formulários',
+      'configure pelo menos um formulário',
     );
 
     botao.click();
@@ -150,8 +150,8 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     const textoInicial = pagina.textContent;
 
-    expect(campo.form).toBeNull();
     campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    campo.form?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
     await fixture.whenStable();
 
     expect(pagina.textContent).toBe(textoInicial);
