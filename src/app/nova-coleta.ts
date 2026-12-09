@@ -14,8 +14,9 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { finalize, map } from 'rxjs';
 import { ConfiguradorColeta } from './configurador-coleta';
-import { CriacaoColetaService, linkPrivadoConfirmado } from './criacao-coleta.service';
+import { CriacaoColetaService } from './criacao-coleta.service';
 import { criarRascunho, montarDefinicao } from './definicao-coleta';
+import { linkPrivadoConfirmado } from './link-privado';
 import {
   PendenciaColeta,
   localizarItens,

@@ -1,11 +1,15 @@
 import { Routes } from '@angular/router';
 import { App } from './app';
 import { DistribuicaoPage } from './distribuicao/distribuicao';
+import { Inicio } from './inicio';
 import { NovaColeta } from './nova-coleta';
+import { CatalogoTiposPage } from './tipos-opcoes/catalogo-tipos-page';
+import { TipoOpcoesPage } from './tipos-opcoes/tipo-opcoes-page';
 
 const tituloConvite = 'Forms · Responder coleta';
 
 export const routes: Routes = [
+  { path: '', pathMatch: 'full', component: Inicio, title: 'Forms' },
   { path: 'coletas/nova', component: NovaColeta, title: 'Forms · Nova Coleta' },
   {
     path: 'coletas/:coletaId/distribuicao',
@@ -13,5 +17,17 @@ export const routes: Routes = [
     title: 'Forms · Distribuição da Coleta',
   },
   { path: 'coletas/:coletaId/formulario', component: App, title: tituloConvite },
+  { path: 'tipos-de-opcoes', component: CatalogoTiposPage, title: 'Forms · Tipos de Opções' },
+  {
+    path: 'tipos-de-opcoes/novo',
+    component: TipoOpcoesPage,
+    canDeactivate: [(pagina: TipoOpcoesPage) => !pagina.cadastroPendente()],
+    title: 'Forms · Cadastrar Tipo de Opções',
+  },
+  {
+    path: 'tipos-de-opcoes/:tipoOpcoesId',
+    component: TipoOpcoesPage,
+    title: 'Forms · Tipo de Opções',
+  },
   { path: '**', component: App, title: tituloConvite },
 ];
