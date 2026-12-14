@@ -10,7 +10,7 @@ export class CriacaoColetaService {
   private readonly config = inject(ConfigService);
 
   criar(definicao: DefinicaoColeta): Observable<HttpResponse<unknown>> {
-    return this.http.post<unknown>(this.config.apiUrl('/coletas'), definicao, {
+    return this.http.post<unknown>(this.config.apiUrlMesmaOrigem('/coletas'), definicao, {
       observe: 'response',
       cache: 'no-store',
     });

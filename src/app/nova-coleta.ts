@@ -54,8 +54,13 @@ export class NovaColeta {
   protected readonly sessao = signal<EstadoSessao>('verificando');
   protected readonly confirmarSaida = signal(false);
   protected readonly saidaIncerta = signal(false);
+  protected readonly retomadaPendente = signal(false);
   protected readonly manterConteudo = computed(
-    () => this.sessao() === 'conectada' || this.sessao() === 'saindo' || this.saidaIncerta(),
+    () =>
+      this.sessao() === 'conectada' ||
+      this.sessao() === 'saindo' ||
+      this.saidaIncerta() ||
+      this.retomadaPendente(),
   );
   protected readonly rascunho = criarRascunho();
   private readonly valores = toSignal(
@@ -86,7 +91,10 @@ export class NovaColeta {
   }
 
   protected verificarSessao(): void {
-    if (this.sessao() !== 'nao-confirmada') return;
+    const estado = this.sessao();
+    if (estado !== 'nao-confirmada' && !(estado === 'desconectada' && this.retomadaPendente())) {
+      return;
+    }
     this.sessao.set('verificando');
     this.consultarSessao();
   }
@@ -101,7 +109,10 @@ export class NovaColeta {
             this.concluirSaida();
             return;
           }
-          if (autenticada) this.entradaNaoConcluida.set(false);
+          if (autenticada) {
+            this.entradaNaoConcluida.set(false);
+            this.retomadaPendente.set(false);
+          }
           this.saidaIncerta.set(false);
           this.sessao.set(autenticada ? 'conectada' : 'desconectada');
           this.focarAcaoSessao();
@@ -201,7 +212,11 @@ export class NovaColeta {
           this.focar(this.confirmacao);
         },
         error: (erro: unknown) => {
-          if (erro instanceof HttpErrorResponse && erro.status === 400) {
+          if (erro instanceof HttpErrorResponse && erro.status === 401) {
+            this.retomadaPendente.set(true);
+            this.sessao.set('desconectada');
+            this.focarAcaoSessao();
+          } else if (erro instanceof HttpErrorResponse && erro.status === 400) {
             this.pendenciasRecebidas.set(mapearPendenciasApi(erro.error, enviado));
             this.erro.set(
               'A API rejeitou a definição enviada. Revise o preenchimento antes de tentar novamente.',

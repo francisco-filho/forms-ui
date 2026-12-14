@@ -21,6 +21,7 @@ describe('Criação de Coleta', () => {
   let fixture: ComponentFixture<NovaColeta>;
   let pagina: HTMLElement;
   let http: HttpTestingController;
+  let hostExterno: HTMLMetaElement;
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -33,7 +34,10 @@ describe('Criação de Coleta', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    hostExterno?.remove();
+    http.verify();
+  });
 
   async function confirmarSessao(autenticada = true) {
     const requisicao = http.expectOne({ method: 'GET', url: sessao });
@@ -270,12 +274,66 @@ describe('Criação de Coleta', () => {
     );
     await fixture.whenStable();
 
-    expect(elemento('h2').textContent).toContain('Coleta criada sem enviar convites');
+    const confirmacao = elemento('h2');
+    expect(confirmacao.textContent).toContain('Coleta criada sem enviar convites');
+    expect(document.activeElement).toBe(confirmacao);
     const campoLink = elemento<HTMLInputElement>('#link-privado');
     expect(campoLink.value).toBe(link);
     expect(campoLink.readOnly).toBe(true);
     expect(pagina.textContent).toContain('não será possível recuperá-lo');
     expect(pagina.querySelector('form')).toBeNull();
+  });
+
+  it('preserva a definição após 401 e só envia novamente por ação explícita com sessão confirmada', async () => {
+    hostExterno = document.createElement('meta');
+    hostExterno.name = 'forms-api-base-url';
+    hostExterno.content = 'https://api.example.test';
+    document.head.prepend(hostExterno);
+    await confirmarSessao();
+    await preencher('#finalidade', 'Materiais');
+    await adicionarFormulario('Entrega', 'Qual prazo?');
+    await acionar('Criar Coleta');
+    const tentativa = http.expectOne({ method: 'POST', url: rota });
+    tentativa.flush({}, { status: 401, statusText: 'Unauthorized' });
+    await fixture.whenStable();
+
+    const entrada = elemento<HTMLAnchorElement>('a');
+    expect(entrada.getAttribute('href')).toBe(`${sessao}/entrar`);
+    expect(entrada.target).toBe('_blank');
+    expect(entrada.relList.contains('noopener')).toBe(true);
+    expect(document.activeElement).toBe(entrada);
+    expect(pagina.textContent).toContain('O preenchimento foi mantido nesta aba');
+    expect(elemento<HTMLTextAreaElement>('#finalidade').value).toBe('Materiais');
+    expect(criar().disabled).toBe(true);
+    expect(pagina.querySelector('#link-privado')).toBeNull();
+    elemento('form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    http.expectNone(() => true);
+
+    await acionar('Retomar edição');
+    expect(criar().disabled).toBe(true);
+    await confirmarSessao(false);
+    expect(criar().disabled).toBe(true);
+    await acionar('Retomar edição');
+    http.expectOne(sessao).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('O preenchimento continua nesta aba');
+    expect(criar().disabled).toBe(true);
+
+    const aposFalha = elemento<HTMLButtonElement>('button:not(:disabled)');
+    aposFalha.click();
+    aposFalha.click();
+    await confirmarSessao();
+    expect(elemento<HTMLInputElement>('input[id$="-rotulo"]').value).toBe('Qual prazo?');
+    expect(criar().disabled).toBe(false);
+    http.expectNone(() => true);
+
+    await acionar('Criar Coleta');
+    const reenvioExplicito = http.expectOne({ method: 'POST', url: rota });
+    expect(reenvioExplicito.request.body).toEqual(tentativa.request.body);
+    expect(reenvioExplicito.request.headers.has('Authorization')).toBe(false);
+    reenvioExplicito.flush({ linkPrivado: link }, { status: 201, statusText: 'Created' });
+    await fixture.whenStable();
+    expect(elemento<HTMLInputElement>('#link-privado').value).toBe(link);
   });
 
   it('exibe limites incompatíveis junto à pergunta e impede o envio até a correção', async () => {
@@ -507,6 +565,18 @@ describe('Criação de Coleta', () => {
       '201 sem link privado',
       (req: ReturnType<HttpTestingController['expectOne']>) =>
         req.flush({}, { status: 201, statusText: 'Created', headers: { Location: link } }),
+    ],
+    [
+      '201 com link privado inválido',
+      (req: ReturnType<HttpTestingController['expectOne']>) =>
+        req.flush(
+          { linkPrivado: 'https://forms.example.test/coletas/teste/distribuicao' },
+          {
+            status: 201,
+            statusText: 'Created',
+            headers: { Location: link },
+          },
+        ),
     ],
     [
       'status diferente de 201',
