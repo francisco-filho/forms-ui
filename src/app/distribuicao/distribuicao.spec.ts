@@ -107,6 +107,8 @@ describe('Distribuição da Coleta', () => {
     http.expectNone((chamada) => chamada.method === 'POST');
 
     await harness.navigateByUrl('/coletas/nova');
+    http.expectOne({ method: 'GET', url: '/api/sessao' }).flush({ autenticada: false });
+    await estabilizar();
     await abrir();
     requisicao('GET', 'distribuicao').flush(
       emPreparacao('corrigido@example.test', 'adicionado@example.test'),
@@ -118,6 +120,7 @@ describe('Distribuição da Coleta', () => {
     ]);
     expect(pagina.textContent).toContain('Em preparação');
     expect(pagina.textContent).not.toContain('privado+teste');
+    http.expectNone((chamada) => chamada.url.startsWith('/api/sessao'));
   });
 
   it.each([rota, `${rota}?credencial=privado`, '/coletas/id-invalido/distribuicao#privado'])(
@@ -343,7 +346,7 @@ describe('Distribuição da Coleta', () => {
     await estabilizar();
     verificarDesfechos();
 
-    await harness.navigateByUrl('/coletas/nova');
+    await harness.navigateByUrl('/');
     await abrir();
     requisicao('GET', 'distribuicao').flush(resultado);
     await estabilizar();

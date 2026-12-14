@@ -151,7 +151,7 @@ describe('Collection routes', () => {
     expect(window.location.pathname).toBe(rotaNovaColeta);
   });
 
-  it('opens the invitation at its existing address with its credential and published question', async () => {
+  it('opens the invitation at its existing address with its credential and without consulting the session', async () => {
     const fixture = await abrirPagina('/coletas/coleta-teste/formulario#convite%20teste');
     const pagina: HTMLElement = fixture.nativeElement;
     const requisicao = http.expectOne({
@@ -189,6 +189,27 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('label')?.textContent).toContain('Como podemos melhorar?');
     expect(pagina.querySelector('input[type="text"]')).not.toBeNull();
     expect(window.location.hash).toBe('#convite%20teste');
+    http.expectNone((req) => req.url.startsWith(rotaSessao));
+  });
+
+  it('loads the public option catalog without consulting the session or adding a Bearer', async () => {
+    const fixture = await abrirPagina('/tipos-de-opcoes');
+    const pagina: HTMLElement = fixture.nativeElement;
+    const requisicao = http.expectOne({ method: 'GET', url: '/api/tipos-de-opcoes' });
+    expect(requisicao.request.headers.has('Authorization')).toBe(false);
+    requisicao.flush([
+      {
+        tipoOpcoesId: 'tipo-teste',
+        versaoId: 'versao-teste',
+        nome: 'Departamentos',
+        disponibilizacao: 'SOB_DEMANDA',
+      },
+    ]);
+    await fixture.whenStable();
+
+    expect(pagina.querySelector('h1')?.textContent).toBe('Tipos de Opções');
+    expect(pagina.querySelector('li a')?.textContent).toContain('Departamentos');
+    http.expectNone(() => true);
   });
 
   it('uses the published field and version for the invitation after the option type has changed', async () => {
