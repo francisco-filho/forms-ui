@@ -7,87 +7,180 @@
     </div>
   </header>
 
-  @if (linkPrivado(); as link) {
-    <section class="form-panel single-panel" aria-labelledby="confirmacao-criacao">
-      <h2 #confirmacao id="confirmacao-criacao" tabindex="-1">Coleta criada sem enviar convites</h2>
-      <p id="orientacao-link">
-        Guarde este link privado: não será possível recuperá-lo. Use-o para administrar a Coleta e
-        não o compartilhe como convite.
-      </p>
-      <label class="question-label" for="link-privado">Link privado da Coleta</label>
-      <input
-        #campoLink
-        id="link-privado"
-        class="text-control"
-        type="text"
-        readonly
-        [value]="link"
-        aria-describedby="orientacao-link"
-      />
-      <button class="secondary-button" type="button" (click)="copiarLink(campoLink)">
-        Copiar link privado
-      </button>
-      <p role="status">{{ avisoCopia() }}</p>
-    </section>
-  } @else {
-    <form [formGroup]="rascunho" (ngSubmit)="criar()" novalidate>
-      <fieldset class="definicao-coleta" aria-label="Definição da Coleta" [disabled]="enviando()">
-        <div class="form-panel single-panel">
-          <label class="question-label" for="finalidade">Finalidade da Coleta</label>
-          <textarea
-            id="finalidade"
-            class="text-control text-area"
-            rows="5"
-            required
-            [formControl]="rascunho.controls.finalidade"
-          ></textarea>
-        </div>
-
-        <app-configurador-coleta
-          [formularios]="rascunho.controls.formularios"
-          [pendencias]="pendenciasApi()"
-          [pendenciasLocais]="pendenciasLocais()"
-        />
-      </fieldset>
-
-      <div class="form-panel single-panel submit-panel">
-        @if (erro()) {
-          <div role="alert" class="creation-error">
-            <p>{{ erro() }}</p>
-            @if (pendenciasApi().length) {
-              <ul>
-                @for (pendencia of pendenciasApi(); track pendencia) {
-                  <li>
-                    @if (localDaPendencia(pendencia); as local) {
-                      <strong>{{ local }}:</strong>
-                    }
-                    {{ pendencia.mensagem }}
-                  </li>
-                }
-              </ul>
-            }
-          </div>
+  @if (sessao() !== 'conectada') {
+    <section class="form-panel single-panel" aria-labelledby="sessao-coleta">
+      <h2 id="sessao-coleta">Acesso à criação</h2>
+      @switch (sessao()) {
+        @case ('verificando') {
+          <p role="status">Verificando a sessão do Forms…</p>
         }
-        <div class="submit-row">
-          <p id="estado-criacao" class="submit-message" role="status">
-            @if (enviando()) {
-              Enviando a definição da Coleta. A edição fica indisponível até a resposta.
-            } @else if (pendenciasLocais().length) {
-              Informe a finalidade e configure pelo menos um formulário. Todos os formulários
-              precisam ter perguntas válidas.
+        @case ('desconectada') {
+          @if (entradaNaoConcluida()) {
+            <p role="alert">Não foi possível concluir a entrada. Você pode tentar novamente.</p>
+          }
+          @if (retomadaPendente()) {
+            <p role="status">
+              Sua sessão não está ativa. O preenchimento foi mantido nesta aba. Entre em outra aba e
+              volte aqui para retomar a edição. A Coleta só será criada quando você enviar a
+              definição novamente, com a conta ativa no momento do envio.
+            </p>
+            <a
+              #acaoSessao
+              class="secondary-button session-entry"
+              [href]="entradaUrl"
+              target="_blank"
+              rel="noopener"
+            >
+              Entrar com Google (abre em outra aba)
+            </a>
+            <button class="secondary-button" type="button" (click)="verificarSessao()">
+              Retomar edição
+            </button>
+          } @else {
+            <p>Entre com Google para criar uma Coleta.</p>
+            <a #acaoSessao class="secondary-button session-entry" [href]="entradaUrl">
+              Entrar com Google
+            </a>
+          }
+        }
+        @case ('nao-confirmada') {
+          <p role="alert">
+            @if (saidaIncerta()) {
+              Não foi possível confirmar a saída. O conteúdo foi mantido até a verificação da
+              sessão.
+            } @else {
+              Não foi possível verificar o acesso ao Forms.
+              @if (retomadaPendente()) {
+                O preenchimento continua nesta aba.
+              }
             }
           </p>
-          <button
-            class="submit-button"
-            id="criar-coleta"
-            type="submit"
-            [disabled]="!podeCriar()"
-            aria-describedby="estado-criacao"
-          >
-            {{ enviando() ? 'Criando Coleta…' : 'Criar Coleta' }}
+          <button #acaoSessao class="secondary-button" type="button" (click)="verificarSessao()">
+            Verificar sessão novamente
           </button>
+        }
+        @case ('saindo') {
+          <p role="status">Encerrando a sessão do Forms…</p>
+        }
+      }
+    </section>
+  }
+
+  @if (manterConteudo()) {
+    @if (linkPrivado(); as link) {
+      <section class="form-panel single-panel" aria-labelledby="confirmacao-criacao">
+        <h2 #confirmacao id="confirmacao-criacao" tabindex="-1">
+          Coleta criada sem enviar convites
+        </h2>
+        <p id="orientacao-link">
+          Guarde este link privado: não será possível recuperá-lo. Use-o para administrar a Coleta e
+          não o compartilhe como convite.
+        </p>
+        <label class="question-label" for="link-privado">Link privado da Coleta</label>
+        <input
+          #campoLink
+          id="link-privado"
+          class="text-control"
+          type="text"
+          readonly
+          [value]="link"
+          aria-describedby="orientacao-link"
+        />
+        <button class="secondary-button" type="button" (click)="copiarLink(campoLink)">
+          Copiar link privado
+        </button>
+        <p role="status">{{ avisoCopia() }}</p>
+      </section>
+    } @else {
+      <form [formGroup]="rascunho" (ngSubmit)="criar()" novalidate>
+        <fieldset
+          class="definicao-coleta"
+          aria-label="Definição da Coleta"
+          [disabled]="editorBloqueado()"
+        >
+          <div class="form-panel single-panel">
+            <label class="question-label" for="finalidade">Finalidade da Coleta</label>
+            <textarea
+              #finalidade
+              id="finalidade"
+              class="text-control text-area"
+              rows="5"
+              required
+              [formControl]="rascunho.controls.finalidade"
+            ></textarea>
+          </div>
+
+          <app-configurador-coleta
+            [formularios]="rascunho.controls.formularios"
+            [pendencias]="pendenciasApi()"
+            [pendenciasLocais]="pendenciasLocais()"
+          />
+        </fieldset>
+
+        <div class="form-panel single-panel submit-panel">
+          @if (erro()) {
+            <div role="alert" class="creation-error">
+              <p>{{ erro() }}</p>
+              @if (pendenciasApi().length) {
+                <ul>
+                  @for (pendencia of pendenciasApi(); track pendencia) {
+                    <li>
+                      @if (localDaPendencia(pendencia); as local) {
+                        <strong>{{ local }}:</strong>
+                      }
+                      {{ pendencia.mensagem }}
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+          }
+          <div class="submit-row">
+            <p id="estado-criacao" class="submit-message" role="status">
+              @if (enviando()) {
+                Enviando a definição da Coleta. A edição fica indisponível até a resposta.
+              } @else if (pendenciasLocais().length) {
+                Informe a finalidade e configure pelo menos um formulário. Todos os formulários
+                precisam ter perguntas válidas.
+              }
+            </p>
+            <button
+              class="submit-button"
+              id="criar-coleta"
+              type="submit"
+              [disabled]="!podeCriar()"
+              aria-describedby="estado-criacao"
+            >
+              {{ enviando() ? 'Criando Coleta…' : 'Criar Coleta' }}
+            </button>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+    }
+  }
+
+  @if (confirmarSaida()) {
+    <section class="form-panel single-panel" aria-labelledby="aviso-saida">
+      <h2 #avisoSaida id="aviso-saida" tabindex="-1">Sair da conta do Forms?</h2>
+      @if (linkPrivado()) {
+        <p>Copie o link privado antes de sair. Ele não ficará visível nesta aba após a saída.</p>
+      } @else {
+        <p>Se sair, você perderá o preenchimento não enviado nesta aba.</p>
+      }
+      <button class="secondary-button" type="button" (click)="cancelarSaida()">
+        Cancelar saída
+      </button>
+      <button class="secondary-button" type="button" (click)="sair()">Confirmar saída</button>
+    </section>
+  } @else if (sessao() === 'conectada') {
+    <button
+      #botaoSair
+      class="secondary-button"
+      type="button"
+      [disabled]="enviando()"
+      (click)="pedirSaida()"
+    >
+      Sair da conta do Forms
+    </button>
   }
 </main>

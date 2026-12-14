@@ -8,8 +8,19 @@ export class ConfigService {
   private readonly document = inject(DOCUMENT);
 
   apiUrl(path: string): string {
-    const baseUrl = this.document.querySelector<HTMLMetaElement>(API_BASE_URL_META)?.content.trim().replace(/\/+$/, '') ?? '';
-    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    return baseUrl ? `${baseUrl}${normalizedPath}` : `/api${normalizedPath}`;
+    const baseUrl =
+      this.document
+        .querySelector<HTMLMetaElement>(API_BASE_URL_META)
+        ?.content.trim()
+        .replace(/\/+$/, '') ?? '';
+    return baseUrl ? `${baseUrl}${this.normalizarPath(path)}` : this.apiUrlMesmaOrigem(path);
+  }
+
+  apiUrlMesmaOrigem(path: string): string {
+    return `/api${this.normalizarPath(path)}`;
+  }
+
+  private normalizarPath(path: string): string {
+    return path.startsWith('/') ? path : `/${path}`;
   }
 }

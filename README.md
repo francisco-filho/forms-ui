@@ -14,11 +14,21 @@ Once the server is running, open your browser and navigate to `http://localhost:
 
 The homepage (`/`) links to collection creation and the public option catalog.
 
-To prepare a collection, open `http://localhost:4200/coletas/nova`. No sign-in is required, and the purpose, forms, and questions stay in memory until you submit. Start the API to browse the public option catalog or use **Criar Coleta** once the definition is valid. Editing is paused while the creation request is pending; if creation is not confirmed, you can continue editing the same draft. After confirmation, save the private link: it cannot be recovered and is not an invitation.
+To prepare a collection, open `http://localhost:4200/coletas/nova` and choose **Entrar com Google**. The API handles sign-in and sends the browser back to `/coletas/nova`; a cancelled or unsuccessful sign-in returns with `?entrada=nao-concluida` so you can try again. No Forms registration is needed. The editor opens only after `GET /api/sessao` confirms the session. Session and creation requests always use `/api` on the same origin as the UI, regardless of the API host override.
+
+Use **Criar Coleta** once the definition is valid. Editing is paused while the creation request is pending; if creation is not confirmed, you can continue editing the same draft. If the session expires during submission (`401`), sign in in the new tab, then return to the original tab and choose **Retomar edição**. The draft stays in memory in the original tab; no request is resent automatically. The next explicit submission uses the active Forms account.
+
+After confirmation, save the private link: it cannot be recovered and is not an invitation. Use **Sair da conta do Forms** to end the Forms session. Copy any visible private link before confirming sign-out, which clears this tab's draft and confirmation but does not invalidate the link. If sign-out is not confirmed, verify the session before continuing.
 
 To manage a collection's recipients, open the private link from the creation screen (`/coletas/{coletaId}/distribuicao#…`). Save the list first, then explicitly choose **Enviar convites**. Saving does not send anything. Once the attempt starts, the list becomes read-only and cannot be resent. Reopen the same link to check individual outcomes; acceptance by the mail server does not guarantee inbox delivery.
 
 To browse or register reusable option types without signing in, open `/tipos-de-opcoes`. Wait for registration to finish before leaving the page, and save the private link shown after confirmation: public pages never show it again. Open that link to save a new version. Existing questions keep the options they were linked to.
+
+### Checking the sign-in integration
+
+Serve the UI and `/api` from the same public origin, stripping the `/api` prefix before forwarding to Quarkus, as the development proxy does. Configure that origin in the API (`FORMS_SESSAO_ORIGEM`) and register the public callback (`<UI origin>/api/sessao/retorno`) for the environment's Google OAuth client. Use HTTPS for deployed environments. Google credentials belong only in the API environment, not in the UI or the public HTML.
+
+With both development servers running, check `http://127.0.0.1:8080/q/openapi` for the API contract and `http://localhost:4200/api/sessao` for the same-origin proxy response (`{"autenticada":false}` without a session). An unsuccessful sign-in returns to the UI, not to an API page. Use a configured QA OAuth client to test real sign-in; the UI tests simulate the API responses. Invitations, private distribution links and the public option catalog do not require a Forms session.
 
 ## Code scaffolding
 

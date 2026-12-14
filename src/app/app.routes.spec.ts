@@ -8,6 +8,7 @@ import { routes } from './app.routes';
 import { DefinicaoConvite } from './formulario.service';
 
 const rotaNovaColeta = '/coletas/nova';
+const rotaSessao = '/api/sessao';
 const finalidade = 'Entender as necessidades da equipe';
 
 function obterFinalidade(pagina: HTMLElement): HTMLTextAreaElement {
@@ -73,9 +74,36 @@ describe('Collection routes', () => {
     http.expectNone(() => true);
   });
 
-  it('opens the new collection page without sign-in and accepts a purpose through a labeled field', async () => {
+  it('allows another attempt after an unsuccessful sign-in without using the external API host', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'forms-api-base-url';
+    meta.content = 'https://api.example.test';
+    document.head.prepend(meta);
+    try {
+      const retorno = `${rotaNovaColeta}?entrada=nao-concluida`;
+      const fixture = await abrirPagina(retorno);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: false });
+      await fixture.whenStable();
+
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível concluir a entrada',
+      );
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(`${rotaSessao}/entrar`);
+      expect(pagina.querySelector('form')).toBeNull();
+      expect(window.location.pathname + window.location.search).toBe(retorno);
+      http.expectNone(() => true);
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it('accepts a purpose through a labeled field after the server confirms sign-in', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
     const pagina: HTMLElement = fixture.nativeElement;
+    expect(pagina.querySelector('form')).toBeNull();
+    http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+    await fixture.whenStable();
     const campo = obterFinalidade(pagina);
 
     expect(pagina.querySelector('h1')?.textContent).toBe('Nova Coleta');
@@ -94,11 +122,15 @@ describe('Collection routes', () => {
 
     await router.navigateByUrl(rotaNovaColeta, { replaceUrl: true });
     await fixture.whenStable();
+    http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+    await fixture.whenStable();
     expect(obterFinalidade(pagina).value).toBe('');
   });
 
   it('keeps the creation action disabled after typing and describes the prerequisite', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
+    http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+    await fixture.whenStable();
     const pagina: HTMLElement = fixture.nativeElement;
     const botao = pagina.querySelector<HTMLButtonElement>('#criar-coleta');
     if (!botao) throw new Error('Botão de criação não encontrado');
@@ -119,7 +151,7 @@ describe('Collection routes', () => {
     expect(window.location.pathname).toBe(rotaNovaColeta);
   });
 
-  it('opens the invitation at its existing address with its credential and published question', async () => {
+  it('opens the invitation at its existing address with its credential and without consulting the session', async () => {
     const fixture = await abrirPagina('/coletas/coleta-teste/formulario#convite%20teste');
     const pagina: HTMLElement = fixture.nativeElement;
     const requisicao = http.expectOne({
@@ -157,6 +189,27 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('label')?.textContent).toContain('Como podemos melhorar?');
     expect(pagina.querySelector('input[type="text"]')).not.toBeNull();
     expect(window.location.hash).toBe('#convite%20teste');
+    http.expectNone((req) => req.url.startsWith(rotaSessao));
+  });
+
+  it('loads the public option catalog without consulting the session or adding a Bearer', async () => {
+    const fixture = await abrirPagina('/tipos-de-opcoes');
+    const pagina: HTMLElement = fixture.nativeElement;
+    const requisicao = http.expectOne({ method: 'GET', url: '/api/tipos-de-opcoes' });
+    expect(requisicao.request.headers.has('Authorization')).toBe(false);
+    requisicao.flush([
+      {
+        tipoOpcoesId: 'tipo-teste',
+        versaoId: 'versao-teste',
+        nome: 'Departamentos',
+        disponibilizacao: 'SOB_DEMANDA',
+      },
+    ]);
+    await fixture.whenStable();
+
+    expect(pagina.querySelector('h1')?.textContent).toBe('Tipos de Opções');
+    expect(pagina.querySelector('li a')?.textContent).toContain('Departamentos');
+    http.expectNone(() => true);
   });
 
   it('uses the published field and version for the invitation after the option type has changed', async () => {
@@ -236,6 +289,8 @@ describe('Collection routes', () => {
 
   it('does not offer an implicit submit or show a result when pressing Enter in the purpose field', async () => {
     const fixture = await abrirPagina(rotaNovaColeta);
+    http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+    await fixture.whenStable();
     const pagina: HTMLElement = fixture.nativeElement;
     const campo = obterFinalidade(pagina);
     preencherFinalidade(campo);

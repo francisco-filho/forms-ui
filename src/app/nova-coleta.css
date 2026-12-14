@@ -28,7 +28,13 @@
   list-style: disc;
 }
 
-#confirmacao-criacao {
+.session-entry {
+  display: inline-block;
+}
+
+#confirmacao-criacao,
+#sessao-coleta,
+#aviso-saida {
   font-size: 22px;
   font-weight: 700;
   margin-bottom: 8px;
