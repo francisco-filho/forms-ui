@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { finalize, map } from 'rxjs';
 import { ConfiguradorColeta } from './configurador-coleta';
 import { CriacaoColetaService } from './criacao-coleta.service';
@@ -23,6 +24,9 @@ import {
   mapearPendenciasApi,
   validarColeta,
 } from './pendencias-coleta';
+import { SessaoService } from './sessao.service';
+
+type EstadoSessao = 'verificando' | 'desconectada' | 'conectada' | 'nao-confirmada' | 'saindo';
 
 const INCERTEZA =
   'Não foi possível confirmar a criação. O preenchimento foi mantido e nenhum reenvio foi feito. Uma nova tentativa pode criar outra Coleta.';
@@ -35,9 +39,24 @@ const INCERTEZA =
 })
 export class NovaColeta {
   private readonly api = inject(CriacaoColetaService);
+  private readonly sessaoApi = inject(SessaoService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly confirmacao = viewChild<ElementRef<HTMLElement>>('confirmacao');
+  private readonly finalidade = viewChild<ElementRef<HTMLElement>>('finalidade');
+  private readonly acaoSessao = viewChild<ElementRef<HTMLElement>>('acaoSessao');
+  private readonly botaoSair = viewChild<ElementRef<HTMLElement>>('botaoSair');
+  private readonly avisoSaida = viewChild<ElementRef<HTMLElement>>('avisoSaida');
+  protected readonly entradaUrl = this.sessaoApi.entradaUrl;
+  protected readonly entradaNaoConcluida = signal(
+    inject(ActivatedRoute).snapshot.queryParamMap.get('entrada') === 'nao-concluida',
+  );
+  protected readonly sessao = signal<EstadoSessao>('verificando');
+  protected readonly confirmarSaida = signal(false);
+  protected readonly saidaIncerta = signal(false);
+  protected readonly manterConteudo = computed(
+    () => this.sessao() === 'conectada' || this.sessao() === 'saindo' || this.saidaIncerta(),
+  );
   protected readonly rascunho = criarRascunho();
   private readonly valores = toSignal(
     this.rascunho.valueChanges.pipe(map(() => this.rascunho.getRawValue())),
@@ -55,9 +74,104 @@ export class NovaColeta {
   protected readonly erro = signal('');
   protected readonly linkPrivado = signal('');
   protected readonly avisoCopia = signal('');
-  protected readonly podeCriar = computed(
-    () => !this.enviando() && !this.linkPrivado() && !this.pendenciasLocais().length,
+  protected readonly editorBloqueado = computed(
+    () => this.sessao() !== 'conectada' || this.confirmarSaida() || this.enviando(),
   );
+  protected readonly podeCriar = computed(
+    () => !this.editorBloqueado() && !this.linkPrivado() && !this.pendenciasLocais().length,
+  );
+
+  constructor() {
+    this.consultarSessao();
+  }
+
+  protected verificarSessao(): void {
+    if (this.sessao() !== 'nao-confirmada') return;
+    this.sessao.set('verificando');
+    this.consultarSessao();
+  }
+
+  private consultarSessao(): void {
+    this.sessaoApi
+      .consultar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (autenticada) => {
+          if (!autenticada && this.saidaIncerta()) {
+            this.concluirSaida();
+            return;
+          }
+          if (autenticada) this.entradaNaoConcluida.set(false);
+          this.saidaIncerta.set(false);
+          this.sessao.set(autenticada ? 'conectada' : 'desconectada');
+          this.focarAcaoSessao();
+        },
+        error: () => this.sessaoNaoConfirmada(),
+      });
+  }
+
+  protected pedirSaida(): void {
+    if (this.editorBloqueado()) return;
+    const { finalidade, formularios } = this.valores();
+    if (finalidade.length || formularios.length || this.linkPrivado()) {
+      this.confirmarSaida.set(true);
+      this.focar(this.avisoSaida);
+    } else {
+      this.sair();
+    }
+  }
+
+  protected cancelarSaida(): void {
+    this.confirmarSaida.set(false);
+    this.focar(this.botaoSair);
+  }
+
+  protected sair(): void {
+    if (this.sessao() !== 'conectada' || this.enviando()) return;
+    this.confirmarSaida.set(false);
+    this.sessao.set('saindo');
+    this.sessaoApi
+      .sair()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (confirmada) => {
+          if (confirmada) this.concluirSaida();
+          else this.saidaNaoConfirmada();
+        },
+        error: () => this.saidaNaoConfirmada(),
+      });
+  }
+
+  private concluirSaida(): void {
+    this.rascunho.controls.formularios.clear();
+    this.rascunho.reset();
+    this.pendenciasRecebidas.set([]);
+    this.erro.set('');
+    this.linkPrivado.set('');
+    this.avisoCopia.set('');
+    this.entradaNaoConcluida.set(false);
+    this.saidaIncerta.set(false);
+    this.sessao.set('desconectada');
+    this.focarAcaoSessao();
+  }
+
+  private saidaNaoConfirmada(): void {
+    this.saidaIncerta.set(true);
+    this.sessaoNaoConfirmada();
+  }
+
+  private sessaoNaoConfirmada(): void {
+    this.sessao.set('nao-confirmada');
+    this.focarAcaoSessao();
+  }
+
+  private focarAcaoSessao(): void {
+    this.focar(() => this.acaoSessao() ?? this.confirmacao() ?? this.finalidade());
+  }
+
+  private focar(alvo: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender(() => alvo()?.nativeElement.focus(), { injector: this.injector });
+  }
 
   protected localDaPendencia({ formularioId, perguntaId }: PendenciaColeta): string | undefined {
     const id = perguntaId ?? formularioId;
@@ -84,9 +198,7 @@ export class NovaColeta {
             return;
           }
           this.linkPrivado.set(link);
-          afterNextRender(() => this.confirmacao()?.nativeElement.focus(), {
-            injector: this.injector,
-          });
+          this.focar(this.confirmacao);
         },
         error: (erro: unknown) => {
           if (erro instanceof HttpErrorResponse && erro.status === 400) {
@@ -104,8 +216,9 @@ export class NovaColeta {
   protected async copiarLink(campo: HTMLInputElement): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.linkPrivado());
-      this.avisoCopia.set('Link copiado.');
+      if (campo.isConnected) this.avisoCopia.set('Link copiado.');
     } catch {
+      if (!campo.isConnected) return;
       campo.focus();
       campo.select();
       this.avisoCopia.set('Não foi possível copiar automaticamente. Copie o link selecionado.');
