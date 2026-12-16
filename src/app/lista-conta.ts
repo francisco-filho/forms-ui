@@ -3,10 +3,11 @@ import { Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
-  BehaviorSubject,
+  Subject,
   catchError,
   combineLatest,
   map,
+  merge,
   Observable,
   of,
   startWith,
@@ -48,7 +49,7 @@ export class ListaConta {
   private readonly sessao = inject(SessaoService);
   private readonly http = inject(HttpClient);
   private readonly config = inject(ConfigService);
-  private readonly tentativa = new BehaviorSubject(0);
+  private readonly tentativa = new Subject<void>();
   private readonly minhasColetas = this.rota.snapshot.routeConfig?.path === 'minhas-coletas';
   private readonly destino: DestinoEntrada = this.minhasColetas
     ? 'minhas-coletas'
@@ -61,14 +62,17 @@ export class ListaConta {
     : 'Nenhum convite disponível para esta sessão.';
   protected readonly entradaUrl = this.sessao.entradaPara(this.destino);
   protected readonly estado = toSignal(
-    combineLatest([this.rota.queryParamMap, this.tentativa]).pipe(
+    combineLatest([
+      this.rota.queryParamMap,
+      merge(this.tentativa, this.sessao.revalidar).pipe(startWith(undefined)),
+    ]).pipe(
       switchMap(([parametros]) => this.carregar(parametros.get('entrada') === 'nao-concluida')),
     ),
     { initialValue: CARREGANDO },
   );
 
   protected consultarNovamente(): void {
-    this.tentativa.next(this.tentativa.value + 1);
+    this.tentativa.next();
   }
 
   private carregar(entradaNaoConcluida: boolean): Observable<EstadoLista> {

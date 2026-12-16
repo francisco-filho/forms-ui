@@ -180,12 +180,15 @@ describe('Distribuição da Coleta', () => {
     botao('Encerrar Coleta').click();
     await estabilizar();
     http.expectNone({ method: 'PUT', url: `${apiConta}/encerramento` });
-    botao('Confirmar encerramento').click();
+    const confirmar = botao('Confirmar encerramento');
+    expect(document.activeElement).toBe(confirmar);
+    confirmar.click();
     conta('PUT', 'encerramento').flush(null, semCorpo);
     conta('GET', 'distribuicao').flush({ ...emEnvio, estadoParticipacao: 'ENCERRADA' });
     conta('GET', 'acessos-consulta').flush({ acessos: [] });
     await estabilizar();
     expect(pagina.textContent).toContain('Estado da participação: Encerrada');
+    expect(document.activeElement?.textContent).toContain('Estado da participação: Encerrada');
     expect(buscarBotao('Encerrar Coleta')).toBeUndefined();
     expect(buscarBotao('Atualizar situação')).toBeDefined();
     http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
@@ -252,6 +255,63 @@ describe('Distribuição da Coleta', () => {
     expect(prazo.getAttribute('aria-invalid')).toBe('true');
     expect(pagina.querySelector('#erro-admin')?.textContent).toContain('alteração não foi aceita');
     expect(pagina.textContent).not.toContain('Prazo salvo');
+  });
+
+  it('descarta a leitura da Coleta anterior ao trocar o alvo e trata 404 sem expor detalhes', async () => {
+    await abrir(rotaConta);
+    const anterior = conta('GET', 'distribuicao');
+    const outroId = '87654321-4321-8765-9abc-123456789abc';
+    await abrir(`/minhas-coletas/${outroId}/administracao`);
+    expect(anterior.cancelled).toBe(true);
+    http
+      .expectOne({ method: 'GET', url: `/api/coletas/${outroId}/administracao/distribuicao` })
+      .flush(
+        { mensagem: 'Dados privados', destinatarios: [{ email: 'oculto@example.test' }] },
+        { status: 404, statusText: 'Not Found' },
+      );
+    await estabilizar();
+    expect(pagina.textContent).toContain('Esta administração não está disponível');
+    expect(pagina.textContent).not.toMatch(/Dados privados|oculto@example.test/);
+    expect(pagina.querySelector('button, input')).toBeNull();
+  });
+
+  it('oculta conteúdo protegido após 401, mantém a entrada da conta e não recorre ao link', async () => {
+    await abrir(`${rotaConta}#ignorado`);
+    conta('GET', 'distribuicao').flush({
+      ...emPreparacao('ana@example.test'),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: prazoSalvo,
+      modalidade: 'ANONIMA',
+    });
+    await estabilizar();
+    botao('Enviar convites').click();
+    conta('POST', 'envio').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await estabilizar();
+    const entrada = pagina.querySelector('a');
+    expect(entrada?.getAttribute('href')).toBe('/api/sessao/entrar?destino=minhas-coletas');
+    expect(document.activeElement).toBe(entrada);
+    expect(pagina.querySelector('button, input')).toBeNull();
+    expect(pagina.textContent).not.toMatch(/ana@example.test|2030-12-31/);
+    http.expectNone({ url: `${baseApi}/distribuicao` });
+  });
+
+  it('informa a recusa da mutação por origem sem confirmar nem repetir a operação', async () => {
+    await abrir(rotaConta);
+    conta('GET', 'distribuicao').flush({
+      ...emPreparacao('ana@example.test'),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    });
+    await estabilizar();
+    botao('Enviar convites').click();
+    conta('POST', 'envio').flush({}, { status: 403, statusText: 'Forbidden' });
+    await estabilizar();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+      'A operação foi recusada',
+    );
+    expect(pagina.textContent).not.toContain('Tentativa de envio encerrada');
+    http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
   });
 
   it('edita os destinatários, salva sem enviar e reabre com a lista retornada pela API', async () => {

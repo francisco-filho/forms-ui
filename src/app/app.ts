@@ -1,6 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe, NgTemplateOutlet, DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  Injector,
+  OnInit,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { Observable, Subject, distinctUntilChanged, filter, map, startWith, takeUntil } from 'rxjs';
@@ -30,6 +39,8 @@ const CONVITE_INDISPONIVEL = mensagemErroConvite(null);
 })
 export class App implements OnInit {
   private readonly formulariosApi = inject(FormularioService);
+  private readonly sessao = inject(SessaoService);
+  private readonly injector = inject(Injector);
   private readonly rota = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly documento = inject(DOCUMENT);
@@ -38,7 +49,7 @@ export class App implements OnInit {
   private readonly mudouFormulario = new Subject<void>();
   private readonly edicoes = new Map<string, string>();
   protected readonly acesso = signal<AcessoConvite | null>(null);
-  protected readonly entradaUrl = inject(SessaoService).entradaPara('convites-recebidos');
+  protected readonly entradaUrl = this.sessao.entradaPara('convites-recebidos');
   protected readonly semSessao = signal(false);
   protected readonly podeReconsultar = signal(false);
   protected readonly definicao = signal<DefinicaoConvite | null>(null);
@@ -71,12 +82,18 @@ export class App implements OnInit {
         ),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((acesso) => {
-        this.limparDados();
-        this.acesso.set(acesso);
-        this.semSessao.set(false);
-        this.carregarDefinicao();
-      });
+      .subscribe((acesso) => this.abrirAcesso(acesso));
+    this.sessao.revalidar.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      const acesso = this.acesso();
+      if (acesso?.tipo === 'sessao') this.abrirAcesso({ ...acesso });
+    });
+  }
+
+  private abrirAcesso(acesso: AcessoConvite | null): void {
+    this.limparDados();
+    this.acesso.set(acesso);
+    this.semSessao.set(false);
+    this.carregarDefinicao();
   }
 
   private lerAcesso(): AcessoConvite | null {
@@ -119,12 +136,14 @@ export class App implements OnInit {
     return this.formularios.filter((formulario) => formulario.formularioConcluido).length;
   }
 
-  protected moverAba(indice: number, direcao: number): void {
+  protected moverAba(evento: Event, indice: number, direcao: number): void {
+    evento.preventDefault();
+    if (this.gravacao()) return;
     const destino = (indice + direcao + this.formularios.length) % this.formularios.length;
     const id = this.formularios[destino]?.formularioId;
     if (id) {
       this.selecionarFormulario(id);
-      document.getElementById(`tab-${id}`)?.focus();
+      this.documento.getElementById(`tab-${id}`)?.focus();
     }
   }
 
@@ -386,7 +405,11 @@ export class App implements OnInit {
   private falhaDefinicao(erro: unknown): void {
     if (this.tratarAcessoRecusado(erro)) return;
     this.definicao.set(null);
-    this.erro.set(mensagemErroConvite(erro));
+    this.erro.set(
+      this.acesso()?.tipo === 'sessao' && erro instanceof HttpErrorResponse && erro.status === 400
+        ? 'Este convite não está disponível.'
+        : mensagemErroConvite(erro),
+    );
     this.podeReconsultar.set(
       !(erro instanceof HttpErrorResponse) || erro.status === 0 || erro.status >= 500,
     );
@@ -409,6 +432,7 @@ export class App implements OnInit {
         : 'Este convite não está disponível.',
     );
     this.carregando.set(false);
+    if (this.semSessao()) this.focar('entrada-convite');
     return true;
   }
 
@@ -449,10 +473,7 @@ export class App implements OnInit {
     this.errosCampos.set(erros);
     if (Object.keys(erros).length) {
       this.aviso.set('Revise as perguntas indicadas antes de enviar.');
-      document
-        .getElementById(`question-${Object.keys(erros)[0]}`)
-        ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-      document.getElementById(`field-error-${Object.keys(erros)[0]}`)?.focus();
+      this.focar(`field-error-${Object.keys(erros)[0]}`);
       return;
     }
 
@@ -527,7 +548,10 @@ export class App implements OnInit {
     this.gravacao.set(null);
     if (this.tratarAcessoRecusado(erro)) return;
     if (erro instanceof HttpErrorResponse && erro.status === 400) {
-      this.errosCampos.set(this.mapearPendencias(erro));
+      const pendencias = this.mapearPendencias(erro);
+      this.errosCampos.set(pendencias);
+      const primeiro = Object.keys(pendencias)[0];
+      if (primeiro) this.focar(`field-error-${primeiro}`);
       this.aviso.set(
         'O preenchimento não foi aceito. Revise as perguntas indicadas; os valores foram mantidos.',
       );
@@ -539,6 +563,14 @@ export class App implements OnInit {
       );
       this.carregarDefinicao();
     }
+  }
+
+  private focar(id: string): void {
+    afterNextRender(() => this.documento.getElementById(id)?.focus(), { injector: this.injector });
+  }
+
+  protected descricaoErro(campoId: string): string | null {
+    return this.erroCampo(campoId) ? `field-error-${campoId}` : null;
   }
 
   protected erroCampo(campoId: string): string {
@@ -588,12 +620,27 @@ export class App implements OnInit {
   }
 
   private mapearPendencias(error: HttpErrorResponse): Record<string, string> {
-    const pendencias = error.error?.pendencias;
-    if (!Array.isArray(pendencias)) return {};
+    const corpo: unknown = error.error;
+    if (
+      !corpo ||
+      typeof corpo !== 'object' ||
+      !('pendencias' in corpo) ||
+      !Array.isArray(corpo.pendencias)
+    )
+      return {};
+    const pendencias: unknown[] = corpo.pendencias;
     const erros: Record<string, string> = {};
+    const campos = new Set(this.formularioAtivo?.campos.map(({ id }) => id));
     for (const pendencia of pendencias) {
-      if (typeof pendencia?.campoId === 'string')
+      if (
+        pendencia &&
+        typeof pendencia === 'object' &&
+        'campoId' in pendencia &&
+        typeof pendencia.campoId === 'string' &&
+        campos.has(pendencia.campoId)
+      ) {
         erros[pendencia.campoId] = 'Esta resposta precisa ser revisada.';
+      }
     }
     return erros;
   }

@@ -1,6 +1,7 @@
+import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import { EMPTY, Observable, Subject, filter, fromEvent, map, merge, tap } from 'rxjs';
 import { ConfigService } from './config.service';
 
 export type DestinoEntrada = 'minhas-coletas' | 'convites-recebidos';
@@ -9,7 +10,31 @@ export type DestinoEntrada = 'minhas-coletas' | 'convites-recebidos';
 export class SessaoService {
   private readonly http = inject(HttpClient);
   private readonly url = inject(ConfigService).apiUrlMesmaOrigem('/sessao');
+  private readonly janela = inject(DOCUMENT).defaultView;
+  private readonly canal = this.janela?.BroadcastChannel
+    ? new this.janela.BroadcastChannel('forms-sessao')
+    : null;
+  private readonly saiu = new Subject<void>();
   readonly entradaUrl = `${this.url}/entrar`;
+  readonly revalidar = merge(
+    this.saiu,
+    this.canal
+      ? fromEvent<MessageEvent<unknown>>(this.canal, 'message').pipe(
+          filter((evento) => evento.data === 'sessao-encerrada'),
+          map(() => undefined),
+        )
+      : EMPTY,
+    this.janela
+      ? fromEvent<PageTransitionEvent>(this.janela, 'pageshow').pipe(
+          filter((evento) => evento.persisted),
+          map(() => undefined),
+        )
+      : EMPTY,
+  );
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.canal?.close());
+  }
 
   entradaPara(destino: DestinoEntrada): string {
     return `${this.entradaUrl}?destino=${destino}`;
@@ -37,6 +62,13 @@ export class SessaoService {
         observe: 'response',
         cache: 'no-store',
       })
-      .pipe(map(({ status }) => status === 204));
+      .pipe(
+        map(({ status }) => status === 204),
+        tap((confirmada) => {
+          if (!confirmada) return;
+          this.saiu.next();
+          this.canal?.postMessage('sessao-encerrada');
+        }),
+      );
   }
 }

@@ -59,6 +59,7 @@ const rotulosEnvio: Record<Destinatario['situacaoEnvio'], string> = {
 })
 export class DistribuicaoPage implements OnInit {
   private readonly api = inject(DistribuicaoService);
+  private readonly sessao = inject(SessaoService);
   private readonly rota = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -67,11 +68,15 @@ export class DistribuicaoPage implements OnInit {
   private readonly novaConsultaAcessos = new Subject<void>();
   private readonly camposEmail = viewChildren<ElementRef<HTMLInputElement>>('campoEmail');
   private readonly botaoAdicionar = viewChild<ElementRef<HTMLButtonElement>>('botaoAdicionar');
+  private readonly confirmarFim = viewChild<ElementRef<HTMLButtonElement>>('confirmarFim');
+  private readonly pedirFim = viewChild<ElementRef<HTMLButtonElement>>('pedirFim');
+  private readonly entrada = viewChild<ElementRef<HTMLAnchorElement>>('entrada');
+  private readonly estadoParticipacao = viewChild<ElementRef<HTMLElement>>('estadoParticipacao');
   private acesso: AcessoDistribuicao | null = null;
   private proximoId = 0;
 
   protected readonly porSessao = this.rota.snapshot.data['porSessao'] === true;
-  protected readonly entradaUrl = inject(SessaoService).entradaPara('minhas-coletas');
+  protected readonly entradaUrl = this.sessao.entradaPara('minhas-coletas');
   protected readonly prazo = signal('');
   protected readonly modalidade = signal<Modalidade>('ANONIMA');
   protected readonly emailConsulta = signal('');
@@ -133,6 +138,13 @@ export class DistribuicaoPage implements OnInit {
         this.limparDados();
         this.consultarEstado(false);
       });
+    if (this.porSessao) {
+      this.sessao.revalidar.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+        this.mudouAcesso.next();
+        this.limparDados();
+        this.consultarEstado(false);
+      });
+    }
   }
 
   protected consultarNovamente(): void {
@@ -150,10 +162,11 @@ export class DistribuicaoPage implements OnInit {
     }
   }
 
-  private consultarEstado(reconciliar: boolean, confirmacao = ''): void {
+  private consultarEstado(reconciliar: boolean, confirmacao = '', moverFoco = false): void {
     this.limparRetorno();
     this.erroAdmin.set(null);
     this.gravacao.set(null);
+    this.novaConsultaAcessos.next();
     if (!this.acesso) {
       this.marcarIndisponivel();
       return;
@@ -164,6 +177,7 @@ export class DistribuicaoPage implements OnInit {
       next: (distribuicao) => {
         this.aplicarDistribuicao(distribuicao, preservarEdicao, reconciliar);
         if (confirmacao) this.aviso.set(confirmacao);
+        if (moverFoco) this.focar(this.estadoParticipacao);
       },
       error: (erro: unknown) => {
         if (this.tratarAcessoRecusado(erro)) return;
@@ -187,7 +201,6 @@ export class DistribuicaoPage implements OnInit {
       this.prazo.set(participacao.prazo ?? '');
       this.modalidade.set(participacao.modalidade);
       this.confirmarEncerramento.set(false);
-      if (participacao.estado !== 'EM_PREPARACAO') this.consultarAcessos();
     }
     if (distribuicao.situacao === 'EM_PREPARACAO') {
       if (!preservarEdicao) {
@@ -204,6 +217,7 @@ export class DistribuicaoPage implements OnInit {
       );
     }
     this.estado.set('pronta');
+    if (participacao && participacao.estado !== 'EM_PREPARACAO') this.consultarAcessos();
   }
 
   protected adicionar(): void {
@@ -328,6 +342,13 @@ export class DistribuicaoPage implements OnInit {
     );
   }
 
+  protected confirmarFimDaParticipacao(confirmar: boolean): void {
+    if (!this.administracaoAtual() || this.distribuicao()?.participacao?.estado !== 'ABERTA')
+      return;
+    this.confirmarEncerramento.set(confirmar);
+    this.focar(confirmar ? this.confirmarFim : this.pedirFim);
+  }
+
   protected encerrar(): void {
     const acesso = this.administracaoAtual();
     if (
@@ -336,7 +357,7 @@ export class DistribuicaoPage implements OnInit {
       !this.confirmarEncerramento()
     )
       return;
-    this.gravarAdmin(this.api.encerrar(acesso), 'Encerramento confirmado.');
+    this.gravarAdmin(this.api.encerrar(acesso), 'Encerramento confirmado.', undefined, false, true);
   }
 
   protected consultarAcessos(): void {
@@ -397,6 +418,7 @@ export class DistribuicaoPage implements OnInit {
     sucesso: string | ((resultado: T) => string),
     campo?: CampoAdmin,
     apenasAcessos = false,
+    focarParticipacao = false,
   ): void {
     this.limparRetorno();
     this.erroAdmin.set(null);
@@ -409,7 +431,7 @@ export class DistribuicaoPage implements OnInit {
           this.aviso.set(mensagem);
           this.consultarAcessos();
         } else {
-          this.consultarEstado(true, mensagem);
+          this.consultarEstado(true, mensagem, focarParticipacao);
         }
       },
       error: (erro: unknown) => {
@@ -440,6 +462,7 @@ export class DistribuicaoPage implements OnInit {
       this.mudouAcesso.next();
       this.limparDados();
       this.estado.set('sem-sessao');
+      this.focar(this.entrada);
     } else if (erro.status === 404) {
       this.marcarIndisponivel();
     } else {
@@ -489,6 +512,10 @@ export class DistribuicaoPage implements OnInit {
       },
       { injector: this.injector },
     );
+  }
+
+  private focar(alvo: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender(() => alvo()?.nativeElement.focus(), { injector: this.injector });
   }
 
   private noAcessoAtual<T>(origem: Observable<T>): Observable<T> {

@@ -12,7 +12,7 @@
       <h1>Não foi possível abrir</h1>
       <p>{{ erro() }}</p>
       @if (semSessao()) {
-        <a class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
+        <a id="entrada-convite" class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
       } @else if (podeReconsultar()) {
         <button class="secondary-button" type="button" (click)="carregarDefinicao()">
           Tentar novamente
@@ -83,8 +83,10 @@
               [tabIndex]="formulario.formularioId === formularioAtivoId() ? 0 : -1"
               [attr.aria-disabled]="gravacao() ? 'true' : null"
               (click)="selecionarFormulario(formulario.formularioId)"
-              (keydown.arrowdown)="moverAba(index, 1)"
-              (keydown.arrowup)="moverAba(index, -1)"
+              (keydown.arrowdown)="moverAba($event, index, 1)"
+              (keydown.arrowup)="moverAba($event, index, -1)"
+              (keydown.home)="moverAba($event, 0, 0)"
+              (keydown.end)="moverAba($event, formularios.length - 1, 0)"
             >
               <span class="tab-number">{{ index + 1 }}</span>
               <span class="tab-copy"
@@ -170,7 +172,12 @@
           <article class="question-card" [attr.id]="'question-' + campo.id">
             <label
               class="question-label"
-              [attr.for]="campo.tipo.startsWith('TEXTO') ? 'field-' + campo.id : null"
+              [id]="'label-' + campo.id"
+              [attr.for]="
+                campo.tipo.startsWith('TEXTO') || campo.apresentacao === 'COMBOBOX'
+                  ? 'field-' + campo.id
+                  : null
+              "
             >
               {{ campo.rotulo }}
               @if (campo.obrigatorio) {
@@ -188,6 +195,8 @@
                 type="text"
                 [value]="valor(campo).texto"
                 [readOnly]="somenteLeitura || !!gravacao()"
+                [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                [attr.aria-describedby]="descricaoErro(campo.id)"
                 [required]="campo.obrigatorio"
                 (input)="alterarTexto(campo, lerTexto($event))"
               />
@@ -198,6 +207,8 @@
                 rows="5"
                 [value]="valor(campo).texto"
                 [readOnly]="somenteLeitura || !!gravacao()"
+                [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                [attr.aria-describedby]="descricaoErro(campo.id)"
                 [required]="campo.obrigatorio"
                 (input)="alterarTexto(campo, lerTexto($event))"
               ></textarea>
@@ -208,8 +219,11 @@
               @if (campo.apresentacao === 'COMBOBOX') {
                 <select
                   class="text-control option-select"
+                  [id]="'field-' + campo.id"
                   [multiple]="campo.tipo === 'SELECAO_MULTIPLA'"
                   [disabled]="somenteLeitura || !!gravacao()"
+                  [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                  [attr.aria-describedby]="descricaoErro(campo.id)"
                   [required]="campo.obrigatorio"
                   (focus)="aoInteragirComOpcoes(campo)"
                   (change)="atualizarSelecao(campo, $event)"
@@ -261,8 +275,10 @@
               } @else {
                 <div
                   class="option-list"
-                  [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : null"
-                  [attr.aria-label]="campo.rotulo"
+                  [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : 'group'"
+                  [attr.aria-labelledby]="'label-' + campo.id"
+                  [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                  [attr.aria-describedby]="descricaoErro(campo.id)"
                 >
                   @for (opcao of opcoesPara(campo); track opcao.id) {
                     <label

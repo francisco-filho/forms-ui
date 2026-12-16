@@ -27,7 +27,7 @@
       <p role="alert">
         A sessão não está disponível. Entre novamente para administrar suas Coletas.
       </p>
-      <a class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
+      <a #entrada class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
     }
     @case ('erro') {
       <div class="form-panel single-panel">
@@ -159,7 +159,9 @@
       @if (distribuicao()?.participacao; as participacao) {
         <section class="form-panel single-panel" aria-labelledby="participacao">
           <h2 id="participacao">Participação</h2>
-          <p>Estado da participação: {{ rotulosParticipacao[participacao.estado] }}</p>
+          <p #estadoParticipacao tabindex="-1">
+            Estado da participação: {{ rotulosParticipacao[participacao.estado] }}
+          </p>
           @if (emPreparacao()) {
             <form class="grid gap-2" (submit)="$event.preventDefault(); salvarPrazo()">
               <label for="prazo-participacao">Prazo de participação</label>
@@ -222,6 +224,7 @@
                 Após encerrar, não será possível reabrir a Coleta nem receber novas respostas.
               </p>
               <button
+                #confirmarFim
                 class="secondary-button"
                 type="button"
                 [disabled]="gravacao() !== null"
@@ -234,16 +237,17 @@
                 class="secondary-button"
                 type="button"
                 [disabled]="gravacao() !== null"
-                (click)="confirmarEncerramento.set(false)"
+                (click)="confirmarFimDaParticipacao(false)"
               >
                 Cancelar encerramento
               </button>
             } @else {
               <button
+                #pedirFim
                 class="secondary-button"
                 type="button"
                 [disabled]="gravacao() !== null"
-                (click)="confirmarEncerramento.set(true)"
+                (click)="confirmarFimDaParticipacao(true)"
               >
                 Encerrar Coleta
               </button>

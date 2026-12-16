@@ -6,6 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { AppShell } from './app-shell';
 import { routes } from './app.routes';
 import { DefinicaoConvite } from './formulario.service';
+import { SessaoService } from './sessao.service';
 
 const rotaNovaColeta = '/coletas/nova';
 const rotaSessao = '/api/sessao';
@@ -411,6 +412,104 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     expect(pagina.querySelector('input')?.value).toBe('');
     expect(pagina.querySelector('.submit-button')).not.toBeNull();
+  });
+
+  it('clears a received invitation and its draft when a later protected read returns 401', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    pagina.querySelector('select')?.dispatchEvent(new Event('focus'));
+    recebida('GET', `${formularioRecebido}/campos/campo-opcoes/opcoes`).flush(
+      {},
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).not.toContain(finalidade);
+    expect(pagina.querySelector('input, select, button')).toBeNull();
+    expect(pagina.querySelector('a')?.getAttribute('href')).toBe(
+      `${rotaSessao}/entrar?destino=convites-recebidos`,
+    );
+    expect(window.location.pathname).toBe('/convites-recebidos/convite-teste');
+  });
+
+  it('does not expose data or actions for an unavailable account invitation', async () => {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste#credencial-ignorada');
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', formulariosRecebidos).flush(
+      { finalidade, mensagem: 'Detalhe privado' },
+      { status: 404, statusText: 'Not Found' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Este convite não está disponível');
+    expect(pagina.textContent).not.toMatch(/Detalhe privado|Entender as necessidades/);
+    expect(pagina.querySelector('input, button, a')).toBeNull();
+  });
+
+  it('cancels old invitation and form reads when navigating by keyboard or changing invitation', async () => {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste');
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', formulariosRecebidos).flush({
+      ...definicaoRecebida,
+      formularios: [
+        ...definicaoRecebida.formularios,
+        { ...definicaoRecebida.formularios[0], formularioId: 'form-segundo' },
+      ],
+    });
+    const primeiro = recebida('GET', `${formularioRecebido}/rascunho`);
+    await fixture.whenStable();
+    const [aba1, aba2] = pagina.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    aba1.focus();
+    aba1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const segundo = recebida('GET', `${formulariosRecebidos}/form-segundo/rascunho`);
+    await fixture.whenStable();
+    expect(primeiro.cancelled).toBe(true);
+    expect(document.activeElement).toBe(aba2);
+    expect(aba2.getAttribute('aria-selected')).toBe('true');
+    await TestBed.inject(Router).navigateByUrl('/convites-recebidos/outro-convite');
+    expect(segundo.cancelled).toBe(true);
+    recebida('GET', '/api/convites-recebidos/outro-convite/formularios').flush(
+      {},
+      { status: 404, statusText: 'Not Found' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).not.toContain(finalidade);
+    expect(pagina.querySelector('input')).toBeNull();
+  });
+
+  it('cancels a pending account list read after a confirmed Forms sign-out', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    const listaAnterior = http.expectOne('/api/coletas');
+    TestBed.inject(SessaoService).sair().subscribe();
+    http
+      .expectOne({ method: 'POST', url: `${rotaSessao}/sair` })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    expect(listaAnterior.cancelled).toBe(true);
+    http.expectOne(rotaSessao).flush({ autenticada: false });
+    await fixture.whenStable();
+    const pagina: HTMLElement = fixture.nativeElement;
+    expect(pagina.querySelector('a')?.textContent).toBe('Entrar com Google');
+    expect(pagina.querySelector('li')).toBeNull();
+  });
+
+  it('does not confirm or repeat a draft rejected because of origin', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    recebida('PUT', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 403, statusText: 'Forbidden' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('A operação foi recusada');
+    expect(pagina.textContent).not.toContain('Rascunho salvo');
+    expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+    http.expectNone({ method: 'PUT', url: `${formularioRecebido}/rascunho` });
   });
 
   it('opens the invitation at its existing address with its credential and without consulting the session', async () => {
