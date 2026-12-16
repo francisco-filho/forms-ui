@@ -1,8 +1,26 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
-import { Campo, FormularioService, DefinicaoConvite, FormularioPublicado, Opcao, ValorResposta, mensagemErroConvite } from './formulario.service';
+import { DatePipe, NgTemplateOutlet, DOCUMENT } from '@angular/common';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
+import { Observable, Subject, distinctUntilChanged, filter, map, startWith, takeUntil } from 'rxjs';
+import {
+  AcessoConvite,
+  Campo,
+  FormularioService,
+  DefinicaoConvite,
+  FormularioPublicado,
+  Opcao,
+  ValorResposta,
+  RascunhoFormulario,
+  mensagemErroConvite,
+} from './formulario.service';
 import { RespostaDefinitivaView } from './resposta-definitiva';
+import { SessaoService } from './sessao.service';
+
+type EstadoRascunho = 'carregando' | 'erro' | 'editavel' | 'somente-leitura';
+type ValorCampo = { texto: string; opcoes: string[] };
+const CONVITE_INDISPONIVEL = mensagemErroConvite(null);
 
 @Component({
   selector: 'app-root',
@@ -12,28 +30,71 @@ import { RespostaDefinitivaView } from './resposta-definitiva';
 })
 export class App implements OnInit {
   private readonly formulariosApi = inject(FormularioService);
+  private readonly rota = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly documento = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly mudouAcesso = new Subject<void>();
+  private readonly mudouFormulario = new Subject<void>();
+  private readonly edicoes = new Map<string, string>();
+  protected readonly acesso = signal<AcessoConvite | null>(null);
+  protected readonly entradaUrl = inject(SessaoService).entradaPara('convites-recebidos');
+  protected readonly semSessao = signal(false);
+  protected readonly podeReconsultar = signal(false);
   protected readonly definicao = signal<DefinicaoConvite | null>(null);
   protected readonly formularioAtivoId = signal<string | null>(null);
   protected readonly carregando = signal(true);
   protected readonly erro = signal('');
-  protected readonly encerrada = signal(false);
-  protected readonly concluindo = signal(false);
+  protected readonly encerrada = computed(
+    () => this.definicao()?.estadoParticipacao === 'ENCERRADA',
+  );
+  protected readonly gravacao = signal<'rascunho' | 'resposta' | null>(null);
+  protected readonly rascunho = signal<EstadoRascunho>('carregando');
   protected readonly aviso = signal('');
   protected readonly errosCampos = signal<Record<string, string>>({});
-  protected readonly respostas = signal<Record<string, Record<string, { texto: string; opcoes: string[] }>>>({});
-  protected readonly opcoesRemotas = signal<Record<string, { opcoes: Opcao[]; carregando: boolean; erro: boolean }>>({});
-  protected credencial = '';
-  private coletaId = '';
+  protected readonly respostas = signal<Record<string, Record<string, ValorCampo>>>({});
+  protected readonly opcoesRemotas = signal<
+    Record<string, { opcoes: Opcao[]; carregando: boolean; erro: boolean }>
+  >({});
 
   ngOnInit(): void {
-    this.coletaId = this.lerColetaId();
-    this.credencial = decodeURIComponent(window.location.hash.slice(1));
-    if (!this.coletaId || !this.credencial) {
-      this.erro.set('Este convite não está disponível. Verifique o endereço ou solicite um novo convite.');
-      this.carregando.set(false);
-      return;
+    this.router.events
+      .pipe(
+        filter((evento) => evento instanceof NavigationEnd),
+        startWith(null),
+        map(() => this.lerAcesso()),
+        distinctUntilChanged(
+          (a, b) =>
+            a?.tipo === b?.tipo &&
+            a?.id === b?.id &&
+            (a?.tipo !== 'link' || (b?.tipo === 'link' && a.credencial === b.credencial)),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((acesso) => {
+        this.limparDados();
+        this.acesso.set(acesso);
+        this.semSessao.set(false);
+        this.carregarDefinicao();
+      });
+  }
+
+  private lerAcesso(): AcessoConvite | null {
+    const rota = this.rota.snapshot;
+    if (rota.data['porSessao'] === true) {
+      const id = rota.paramMap.get('conviteId');
+      return id ? { tipo: 'sessao', id } : null;
     }
-    this.carregarDefinicao();
+    const legado = this.documento.location.pathname.match(/\/coletas\/([^/]+)\/formulario\/?$/);
+    try {
+      const id = rota.paramMap.get('coletaId') ?? (legado ? decodeURIComponent(legado[1]) : '');
+      const credencial = rota.routeConfig
+        ? rota.fragment
+        : decodeURIComponent(this.documento.location.hash.slice(1));
+      return id && credencial ? { tipo: 'link', id, credencial } : null;
+    } catch {
+      return null;
+    }
   }
 
   protected get formularios(): FormularioPublicado[] {
@@ -41,11 +102,17 @@ export class App implements OnInit {
   }
 
   protected get formularioAtivo(): FormularioPublicado | undefined {
-    return this.formularios.find((formulario) => formulario.formularioId === this.formularioAtivoId());
+    return this.formularios.find(
+      (formulario) => formulario.formularioId === this.formularioAtivoId(),
+    );
   }
 
   protected get somenteLeitura(): boolean {
-    return this.encerrada() || !!this.formularioAtivo?.formularioConcluido;
+    return (
+      this.definicao()?.estadoParticipacao !== 'ABERTA' ||
+      !!this.formularioAtivo?.formularioConcluido ||
+      this.rascunho() !== 'editavel'
+    );
   }
 
   protected formulariosConcluidos(): number {
@@ -62,16 +129,29 @@ export class App implements OnInit {
   }
 
   protected tipoPergunta(tipo: string): string {
-    return ({ TEXTO_CURTO: 'Texto curto', TEXTO_AMPLO: 'Texto longo', SELECAO_UNICA: 'Seleção única', SELECAO_MULTIPLA: 'Seleção múltipla' } as Record<string, string>)[tipo] ?? '';
+    return (
+      (
+        {
+          TEXTO_CURTO: 'Texto curto',
+          TEXTO_AMPLO: 'Texto longo',
+          SELECAO_UNICA: 'Seleção única',
+          SELECAO_MULTIPLA: 'Seleção múltipla',
+        } as Record<string, string>
+      )[tipo] ?? ''
+    );
   }
 
   protected selecionarFormulario(formularioId: string): void {
-    this.formularioAtivoId.set(formularioId);
+    if (this.gravacao() || this.formularioAtivoId() === formularioId) return;
+    this.definirFormulario(formularioId);
     this.aviso.set('');
+    this.consultarRascunho();
   }
 
-  protected valor(campo: Campo): { texto: string; opcoes: string[] } {
-    return this.respostas()[this.formularioAtivoId() ?? '']?.[campo.id] ?? { texto: '', opcoes: [] };
+  protected valor(campo: Campo): ValorCampo {
+    return (
+      this.respostas()[this.formularioAtivoId() ?? '']?.[campo.id] ?? { texto: '', opcoes: [] }
+    );
   }
 
   protected lerTexto(event: Event): string {
@@ -102,17 +182,40 @@ export class App implements OnInit {
     const select = event.target as HTMLSelectElement;
     const selecionadas = Array.from(select.selectedOptions).map((option) => option.value);
     const especiais = selecionadas.filter((id) => this.classificacaoOpcao(campo, id) !== 'COMUM');
-    this.atualizarValor(campo, { ...this.valor(campo), opcoes: especiais.length ? especiais.slice(0, 1) : selecionadas });
+    this.atualizarValor(campo, {
+      ...this.valor(campo),
+      opcoes: especiais.length ? especiais.slice(0, 1) : selecionadas,
+    });
   }
 
   protected aoInteragirComOpcoes(campo: Campo): void {
     const formularioId = this.formularioAtivoId();
-    if (!formularioId || campo.disponibilizacao !== 'SOB_DEMANDA' || this.opcoesRemotas()[this.chaveOpcao(formularioId, campo.id)]) return;
+    const acesso = this.acesso();
+    if (
+      !acesso ||
+      !formularioId ||
+      campo.disponibilizacao !== 'SOB_DEMANDA' ||
+      this.opcoesRemotas()[this.chaveOpcao(formularioId, campo.id)]
+    )
+      return;
     const chave = this.chaveOpcao(formularioId, campo.id);
-    this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes: [], carregando: true, erro: false } }));
-    this.formulariosApi.opcoes(this.coletaId, formularioId, campo.id, this.credencial).subscribe({
-      next: (opcoes) => this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes, carregando: false, erro: false } })),
-      error: () => this.opcoesRemotas.update((atuais) => ({ ...atuais, [chave]: { opcoes: [], carregando: false, erro: true } })),
+    this.opcoesRemotas.update((atuais) => ({
+      ...atuais,
+      [chave]: { opcoes: [], carregando: true, erro: false },
+    }));
+    this.noFormularioAtual(this.formulariosApi.opcoes(acesso, formularioId, campo.id)).subscribe({
+      next: (opcoes) =>
+        this.opcoesRemotas.update((atuais) => ({
+          ...atuais,
+          [chave]: { opcoes, carregando: false, erro: false },
+        })),
+      error: (erro: unknown) => {
+        if (!this.tratarAcessoRecusado(erro))
+          this.opcoesRemotas.update((atuais) => ({
+            ...atuais,
+            [chave]: { opcoes: [], carregando: false, erro: true },
+          }));
+      },
     });
   }
 
@@ -135,11 +238,20 @@ export class App implements OnInit {
   protected statusOpcoes(campo: Campo): 'carregando' | 'erro' | 'pronto' | 'aguardando' {
     if (campo.disponibilizacao !== 'SOB_DEMANDA') return 'pronto';
     const estado = this.opcoesRemotas()[this.chaveOpcao(this.formularioAtivoId() ?? '', campo.id)];
-    return estado?.carregando ? 'carregando' : estado?.erro ? 'erro' : estado ? 'pronto' : 'aguardando';
+    return estado?.carregando
+      ? 'carregando'
+      : estado?.erro
+        ? 'erro'
+        : estado
+          ? 'pronto'
+          : 'aguardando';
   }
 
   protected limiteSelecao(campo: Campo): string {
-    const limites = [campo.minimoSelecoes ? `mínimo ${campo.minimoSelecoes}` : '', campo.maximoSelecoes ? `máximo ${campo.maximoSelecoes}` : ''].filter(Boolean);
+    const limites = [
+      campo.minimoSelecoes ? `mínimo ${campo.minimoSelecoes}` : '',
+      campo.maximoSelecoes ? `máximo ${campo.maximoSelecoes}` : '',
+    ].filter(Boolean);
     return limites.join(' · ');
   }
 
@@ -151,9 +263,11 @@ export class App implements OnInit {
     return `${formularioId}:${campoId}`;
   }
 
-  private atualizarValor(campo: Campo, valor: { texto: string; opcoes: string[] }): void {
-    const formularioId = this.formularioAtivoId();
-    if (!formularioId) return;
+  private atualizarValor(campo: Campo, valor: ValorCampo): void {
+    const formulario = this.formularioAtivo;
+    if (!formulario || this.somenteLeitura || this.gravacao()) return;
+    const formularioId = formulario.formularioId;
+    this.edicoes.set(formularioId, formulario.versaoId);
     this.respostas.update((atuais) => ({
       ...atuais,
       [formularioId]: { ...atuais[formularioId], [campo.id]: valor },
@@ -161,77 +275,270 @@ export class App implements OnInit {
   }
 
   protected carregarDefinicao(): void {
+    const acesso = this.acesso();
+    this.podeReconsultar.set(false);
+    if (!acesso) {
+      this.erro.set(CONVITE_INDISPONIVEL);
+      this.carregando.set(false);
+      return;
+    }
+    this.mudouFormulario.next();
     this.carregando.set(true);
     this.erro.set('');
-    this.formulariosApi.consultar(this.coletaId, this.credencial).subscribe({
+    this.noAcessoAtual(this.formulariosApi.consultar(acesso)).subscribe({
       next: (definicao) => {
-        this.definicao.set(definicao);
-        this.encerrada.set(definicao.estadoParticipacao === 'ENCERRADA');
-        this.formularioAtivoId.update((atual) =>
-          atual && definicao.formularios.some((item) => item.formularioId === atual)
-            ? atual
-            : definicao.formularios[0]?.formularioId ?? null,
-        );
+        this.aplicarDefinicao(definicao);
         this.carregando.set(false);
+        this.consultarRascunho();
       },
-      error: (error: unknown) => {
-        this.erro.set(mensagemErroConvite(error));
-        this.carregando.set(false);
+      error: (erro: unknown) => this.falhaDefinicao(erro),
+    });
+  }
+
+  private aplicarDefinicao(definicao: DefinicaoConvite): void {
+    this.definicao.set(definicao);
+    const atual = this.formularioAtivo;
+    this.definirFormulario(atual?.formularioId ?? definicao.formularios[0]?.formularioId ?? null);
+  }
+
+  private definirFormulario(id: string | null): void {
+    this.mudouFormulario.next();
+    this.formularioAtivoId.set(id);
+    this.rascunho.set('carregando');
+    this.opcoesRemotas.set({});
+    this.errosCampos.set({});
+  }
+
+  protected consultarRascunho(): void {
+    const acesso = this.acesso();
+    const formulario = this.formularioAtivo;
+    if (!acesso || !formulario || formulario.formularioConcluido) return;
+    this.rascunho.set('carregando');
+    this.noFormularioAtual(
+      this.formulariosApi.consultarRascunho(acesso, formulario.formularioId),
+    ).subscribe({
+      next: (rascunho) => this.aplicarRascunho(formulario, rascunho),
+      error: (erro: unknown) => {
+        if (erro instanceof HttpErrorResponse && erro.status === 404) {
+          this.confirmarAusenciaDeRascunho(acesso, formulario);
+        } else if (!this.tratarAcessoRecusado(erro)) {
+          this.rascunho.set('erro');
+        }
       },
     });
   }
 
-  protected reenviar(): void {
-    this.carregarDefinicao();
+  private confirmarAusenciaDeRascunho(
+    acesso: AcessoConvite,
+    formulario: FormularioPublicado,
+  ): void {
+    this.noFormularioAtual(this.formulariosApi.consultar(acesso)).subscribe({
+      next: (definicao) => {
+        const atual = definicao.formularios.find(
+          ({ formularioId }) => formularioId === formulario.formularioId,
+        );
+        if (!atual || atual.versaoId !== formulario.versaoId) {
+          this.falhaDefinicao(new HttpErrorResponse({ status: 404 }));
+          return;
+        }
+        this.definicao.set(definicao);
+        if (!atual.formularioConcluido)
+          this.aplicarRascunho(atual, {
+            versaoId: atual.versaoId,
+            respostas: [],
+            editavel: definicao.estadoParticipacao === 'ABERTA',
+          });
+      },
+      error: (erro: unknown) => this.falhaDefinicao(erro),
+    });
+  }
+
+  private aplicarRascunho(formulario: FormularioPublicado, rascunho: RascunhoFormulario): void {
+    if (
+      rascunho?.versaoId !== formulario.versaoId ||
+      typeof rascunho.editavel !== 'boolean' ||
+      !Array.isArray(rascunho.respostas)
+    ) {
+      this.rascunho.set('erro');
+      return;
+    }
+    const editavel = rascunho.editavel && this.definicao()?.estadoParticipacao === 'ABERTA';
+    const id = formulario.formularioId;
+    if (!editavel || this.edicoes.get(id) !== formulario.versaoId) {
+      this.edicoes.delete(id);
+      const valores = Object.fromEntries(
+        rascunho.respostas.map(({ campoId, valor, opcaoIds }) => [
+          campoId,
+          {
+            texto: valor ?? '',
+            opcoes: opcaoIds ?? [],
+          },
+        ]),
+      );
+      this.respostas.update((atuais) => ({ ...atuais, [id]: valores }));
+    }
+    this.rascunho.set(editavel ? 'editavel' : 'somente-leitura');
+    for (const campo of formulario.campos) {
+      if (this.valor(campo).opcoes.length) this.aoInteragirComOpcoes(campo);
+    }
+  }
+
+  private falhaDefinicao(erro: unknown): void {
+    if (this.tratarAcessoRecusado(erro)) return;
+    this.definicao.set(null);
+    this.erro.set(mensagemErroConvite(erro));
+    this.podeReconsultar.set(
+      !(erro instanceof HttpErrorResponse) || erro.status === 0 || erro.status >= 500,
+    );
+    this.carregando.set(false);
+  }
+
+  private tratarAcessoRecusado(erro: unknown): boolean {
+    if (
+      this.acesso()?.tipo !== 'sessao' ||
+      !(erro instanceof HttpErrorResponse) ||
+      (erro.status !== 401 && erro.status !== 404)
+    )
+      return false;
+    this.limparDados();
+    this.semSessao.set(erro.status === 401);
+    this.podeReconsultar.set(false);
+    this.erro.set(
+      erro.status === 401
+        ? 'Entre novamente para acessar seus convites recebidos.'
+        : 'Este convite não está disponível.',
+    );
+    this.carregando.set(false);
+    return true;
+  }
+
+  protected acessoRecusado(evento: {
+    acesso: AcessoConvite;
+    formularioId: string;
+    erro: HttpErrorResponse;
+  }): void {
+    if (evento.acesso === this.acesso() && evento.formularioId === this.formularioAtivoId()) {
+      this.tratarAcessoRecusado(evento.erro);
+    }
+  }
+
+  private limparDados(): void {
+    this.mudouAcesso.next();
+    this.definicao.set(null);
+    this.definirFormulario(null);
+    this.respostas.set({});
+    this.edicoes.clear();
+    this.gravacao.set(null);
+    this.aviso.set('');
+  }
+
+  private noAcessoAtual<T>(origem: Observable<T>): Observable<T> {
+    return origem.pipe(takeUntil(this.mudouAcesso), takeUntilDestroyed(this.destroyRef));
+  }
+
+  private noFormularioAtual<T>(origem: Observable<T>): Observable<T> {
+    return this.noAcessoAtual(origem.pipe(takeUntil(this.mudouFormulario)));
   }
 
   protected submeter(): void {
+    const acesso = this.acesso();
     const formulario = this.formularioAtivo;
-    if (!formulario || this.somenteLeitura || this.concluindo()) return;
+    if (!acesso || !formulario || this.somenteLeitura || this.gravacao()) return;
     this.aviso.set('');
     const erros = this.validar(formulario);
     this.errosCampos.set(erros);
     if (Object.keys(erros).length) {
       this.aviso.set('Revise as perguntas indicadas antes de enviar.');
-      document.getElementById(`question-${Object.keys(erros)[0]}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      document
+        .getElementById(`question-${Object.keys(erros)[0]}`)
+        ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       document.getElementById(`field-error-${Object.keys(erros)[0]}`)?.focus();
       return;
     }
 
-    const valores = this.respostas()[formulario.formularioId] ?? {};
-    const respostas = formulario.campos.flatMap<ValorResposta>((campo) => {
-      const valor = valores[campo.id];
-      if (!valor) return [];
-      if (campo.tipo.startsWith('TEXTO')) return valor.texto.trim() ? [{ campoId: campo.id, valor: valor.texto }] : [];
-      return valor.opcoes.length ? [{ campoId: campo.id, opcaoIds: valor.opcoes }] : [];
-    });
-    this.concluindo.set(true);
-    this.formulariosApi.submeter(this.coletaId, formulario.formularioId, this.credencial, formulario.versaoId, respostas).subscribe({
+    this.gravacao.set('resposta');
+    this.noAcessoAtual(
+      this.formulariosApi.submeter(
+        acesso,
+        formulario.formularioId,
+        formulario.versaoId,
+        this.valoresDoFormulario(formulario),
+      ),
+    ).subscribe({
       next: (resultado) => {
-        this.definicao.update((definicao) => definicao ? {
-          ...definicao,
-          participacaoCompleta: resultado.participacaoCompleta,
-          formularios: definicao.formularios.map((item) => item.formularioId === formulario.formularioId
-            ? { ...item, formularioConcluido: resultado.formularioConcluido }
-            : item),
-        } : definicao);
-        this.concluindo.set(false);
+        this.definicao.update((definicao) =>
+          definicao
+            ? {
+                ...definicao,
+                participacaoCompleta: resultado.participacaoCompleta,
+                formularios: definicao.formularios.map((item) =>
+                  item.formularioId === formulario.formularioId
+                    ? { ...item, formularioConcluido: resultado.formularioConcluido }
+                    : item,
+                ),
+              }
+            : definicao,
+        );
+        this.edicoes.delete(formulario.formularioId);
+        this.gravacao.set(null);
         this.errosCampos.set({});
         this.aviso.set('Formulário enviado com sucesso.');
       },
-      error: (error: unknown) => {
-        this.concluindo.set(false);
-        if (error instanceof HttpErrorResponse && error.status === 400) {
-          this.errosCampos.set(this.mapearPendencias(error));
-          this.aviso.set('A resposta não foi aceita. Revise as perguntas indicadas; suas respostas foram mantidas.');
-        } else if (error instanceof HttpErrorResponse && error.status === 409) {
-          this.aviso.set('O estado da coleta mudou. Atualizamos o progresso; confira o formulário antes de continuar.');
-          this.carregarDefinicao();
-        } else {
-          this.aviso.set('Não foi possível enviar suas respostas. Tente novamente; seus dados continuam nesta página.');
-        }
-      },
+      error: (erro: unknown) => this.falhaGravacao(erro),
     });
+  }
+
+  protected salvarRascunho(): void {
+    const acesso = this.acesso();
+    const formulario = this.formularioAtivo;
+    if (!acesso || !formulario || this.somenteLeitura || this.gravacao()) return;
+    this.aviso.set('');
+    this.errosCampos.set({});
+    this.gravacao.set('rascunho');
+    this.noAcessoAtual(
+      this.formulariosApi.salvarRascunho(
+        acesso,
+        formulario.formularioId,
+        formulario.versaoId,
+        this.valoresDoFormulario(formulario),
+      ),
+    ).subscribe({
+      next: () => {
+        this.edicoes.delete(formulario.formularioId);
+        this.gravacao.set(null);
+        this.aviso.set('Rascunho salvo. O formulário ainda não foi enviado.');
+      },
+      error: (erro: unknown) => this.falhaGravacao(erro),
+    });
+  }
+
+  private valoresDoFormulario(formulario: FormularioPublicado): ValorResposta[] {
+    const valores = this.respostas()[formulario.formularioId] ?? {};
+    return formulario.campos.flatMap<ValorResposta>((campo) => {
+      const valor = valores[campo.id];
+      if (!valor) return [];
+      if (campo.tipo.startsWith('TEXTO'))
+        return valor.texto.trim() ? [{ campoId: campo.id, valor: valor.texto }] : [];
+      return valor.opcoes.length ? [{ campoId: campo.id, opcaoIds: valor.opcoes }] : [];
+    });
+  }
+
+  private falhaGravacao(erro: unknown): void {
+    this.gravacao.set(null);
+    if (this.tratarAcessoRecusado(erro)) return;
+    if (erro instanceof HttpErrorResponse && erro.status === 400) {
+      this.errosCampos.set(this.mapearPendencias(erro));
+      this.aviso.set(
+        'O preenchimento não foi aceito. Revise as perguntas indicadas; os valores foram mantidos.',
+      );
+    } else if (erro instanceof HttpErrorResponse && erro.status === 403) {
+      this.aviso.set('A operação foi recusada. Nenhuma alteração foi confirmada.');
+    } else {
+      this.aviso.set(
+        'A operação não foi confirmada. Confira o estado atualizado do formulário antes de continuar.',
+      );
+      this.carregarDefinicao();
+    }
   }
 
   protected erroCampo(campoId: string): string {
@@ -246,12 +553,15 @@ export class App implements OnInit {
       if (campo.tipo.startsWith('TEXTO')) {
         const texto = resposta?.texto ?? '';
         if (campo.obrigatorio && !texto.trim()) erros[campo.id] = 'Esta pergunta é obrigatória.';
-        else if (campo.tipo === 'TEXTO_CURTO' && /[\r\n]/.test(texto)) erros[campo.id] = 'Use apenas uma linha nesta resposta.';
+        else if (campo.tipo === 'TEXTO_CURTO' && /[\r\n]/.test(texto))
+          erros[campo.id] = 'Use apenas uma linha nesta resposta.';
         continue;
       }
       const escolhas = resposta?.opcoes ?? [];
       const opcoes = this.opcoesParaCampo(formulario.formularioId, campo);
-      const especiais = escolhas.filter((id) => opcoes.find((opcao) => opcao.id === id)?.classificacao !== 'COMUM');
+      const especiais = escolhas.filter(
+        (id) => opcoes.find((opcao) => opcao.id === id)?.classificacao !== 'COMUM',
+      );
       if (especiais.length > 1 || (especiais.length && escolhas.length > 1)) {
         erros[campo.id] = 'Uma declaração deve ser selecionada sozinha.';
       } else if (campo.obrigatorio && !escolhas.length) {
@@ -261,9 +571,12 @@ export class App implements OnInit {
       } else if (escolhas.some((id) => !opcoes.some((opcao) => opcao.id === id))) {
         erros[campo.id] = 'Uma opção selecionada não está mais disponível.';
       } else if (escolhas.length && !especiais.length) {
-        const minimo = campo.minimoSelecoes ?? (campo.obrigatorio && campo.tipo === 'SELECAO_MULTIPLA' ? 1 : 0);
-        if (escolhas.length < minimo) erros[campo.id] = `Selecione pelo menos ${minimo} opção(ões).`;
-        else if (campo.maximoSelecoes && escolhas.length > campo.maximoSelecoes) erros[campo.id] = `Selecione no máximo ${campo.maximoSelecoes} opção(ões).`;
+        const minimo =
+          campo.minimoSelecoes ?? (campo.obrigatorio && campo.tipo === 'SELECAO_MULTIPLA' ? 1 : 0);
+        if (escolhas.length < minimo)
+          erros[campo.id] = `Selecione pelo menos ${minimo} opção(ões).`;
+        else if (campo.maximoSelecoes && escolhas.length > campo.maximoSelecoes)
+          erros[campo.id] = `Selecione no máximo ${campo.maximoSelecoes} opção(ões).`;
       }
     }
     return erros;
@@ -279,13 +592,9 @@ export class App implements OnInit {
     if (!Array.isArray(pendencias)) return {};
     const erros: Record<string, string> = {};
     for (const pendencia of pendencias) {
-      if (typeof pendencia?.campoId === 'string') erros[pendencia.campoId] = 'Esta resposta precisa ser revisada.';
+      if (typeof pendencia?.campoId === 'string')
+        erros[pendencia.campoId] = 'Esta resposta precisa ser revisada.';
     }
     return erros;
-  }
-
-  protected lerColetaId(): string {
-    const match = window.location.pathname.match(/\/coletas\/([^/]+)\/formulario\/?$/);
-    return match ? decodeURIComponent(match[1]) : '';
   }
 }

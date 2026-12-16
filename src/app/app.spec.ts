@@ -1,6 +1,7 @@
 import { of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { DefinicaoConvite, FormularioService, RespostaDefinitiva } from './formulario.service';
 
@@ -13,28 +14,52 @@ const fixtureDefinition: DefinicaoConvite = {
   modalidade: 'IDENTIFICADA' as const,
   formularios: [
     {
-      formularioId: 'form-1', versaoId: 'versao-1', titulo: 'Sobre você', formularioConcluido: false,
+      formularioId: 'form-1',
+      versaoId: 'versao-1',
+      titulo: 'Sobre você',
+      formularioConcluido: false,
       campos: [
-        { id: 'texto-1', rotulo: 'Seu nome', tipo: 'TEXTO_CURTO' as const, obrigatorio: true, ordem: 1 },
-        { id: 'opcoes-1', rotulo: 'Departamento', tipo: 'SELECAO_UNICA' as const, obrigatorio: true, ordem: 2, apresentacao: 'COMBOBOX' as const, disponibilizacao: 'SOB_DEMANDA' as const },
+        {
+          id: 'texto-1',
+          rotulo: 'Seu nome',
+          tipo: 'TEXTO_CURTO' as const,
+          obrigatorio: true,
+          ordem: 1,
+        },
+        {
+          id: 'opcoes-1',
+          rotulo: 'Departamento',
+          tipo: 'SELECAO_UNICA' as const,
+          obrigatorio: true,
+          ordem: 2,
+          apresentacao: 'COMBOBOX' as const,
+          disponibilizacao: 'SOB_DEMANDA' as const,
+        },
       ],
     },
   ],
 };
 
+const acessoLink = { tipo: 'link', id: 'coleta-1', credencial: 'segredo' };
+
 describe('App', () => {
+  let urlOriginal: string;
   const api = {
     consultar: vi.fn(() => of(fixtureDefinition)),
-    opcoes: vi.fn(() => of([
-      { id: 'opt-1', rotulo: 'Design', classificacao: 'COMUM' as const },
-      { id: 'opt-2', rotulo: 'Não se aplica', classificacao: 'NAO_SE_APLICA' as const },
-      { id: 'opt-3', rotulo: 'Produto', classificacao: 'COMUM' as const },
-    ])),
+    consultarRascunho: vi.fn(() => of({ versaoId: 'versao-1', editavel: true, respostas: [] })),
+    opcoes: vi.fn(() =>
+      of([
+        { id: 'opt-1', rotulo: 'Design', classificacao: 'COMUM' as const },
+        { id: 'opt-2', rotulo: 'Não se aplica', classificacao: 'NAO_SE_APLICA' as const },
+        { id: 'opt-3', rotulo: 'Produto', classificacao: 'COMUM' as const },
+      ]),
+    ),
     submeter: vi.fn(() => of({ formularioConcluido: true, participacaoCompleta: true })),
     consultarResposta: vi.fn(() => of<RespostaDefinitiva>({ versaoId: 'versao-1', respostas: [] })),
   };
 
   beforeEach(async () => {
+    urlOriginal = window.location.href;
     window.history.replaceState(null, '', '/coletas/coleta-1/formulario#segredo');
     api.consultar.mockClear();
     api.opcoes.mockClear();
@@ -43,9 +68,11 @@ describe('App', () => {
     api.submeter.mockReturnValue(of({ formularioConcluido: true, participacaoCompleta: true }));
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [{ provide: FormularioService, useValue: api }],
+      providers: [provideRouter([]), { provide: FormularioService, useValue: api }],
     }).compileComponents();
   });
+
+  afterEach(() => window.history.replaceState(null, '', urlOriginal));
 
   it('loads the published questions and invite metadata', async () => {
     const fixture = TestBed.createComponent(App);
@@ -53,7 +80,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(api.consultar).toHaveBeenCalledWith('coleta-1', 'segredo');
+    expect(api.consultar).toHaveBeenCalledWith(acessoLink);
     expect(compiled.textContent).toContain('Conhecer a equipe');
     expect(compiled.textContent).toContain('Identificada');
     expect(compiled.querySelector('input[type="text"]')).toBeTruthy();
@@ -63,26 +90,32 @@ describe('App', () => {
 
   it('loads definitive answers in read-only mode, resolving labels of on-demand options', async () => {
     const [formulario] = fixtureDefinition.formularios;
-    api.consultar.mockReturnValueOnce(of({
-      ...fixtureDefinition,
-      participacaoCompleta: true,
-      formularios: [{ ...formulario, formularioConcluido: true }],
-    }));
-    api.consultarResposta.mockReturnValueOnce(of({
-      versaoId: 'versao-1',
-      respostas: [
-        { campoId: 'texto-1', valor: 'Texto enviado\nSegunda linha' },
-        { campoId: 'opcoes-1', opcaoIds: ['opt-2'] },
-      ],
-    }));
+    api.consultar.mockReturnValueOnce(
+      of({
+        ...fixtureDefinition,
+        participacaoCompleta: true,
+        formularios: [{ ...formulario, formularioConcluido: true }],
+      }),
+    );
+    api.consultarResposta.mockReturnValueOnce(
+      of({
+        versaoId: 'versao-1',
+        respostas: [
+          { campoId: 'texto-1', valor: 'Texto enviado\nSegunda linha' },
+          { campoId: 'opcoes-1', opcaoIds: ['opt-2'] },
+        ],
+      }),
+    );
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
-    expect(api.consultarResposta).toHaveBeenCalledWith('coleta-1', 'form-1', 'segredo');
-    expect(api.opcoes).toHaveBeenCalledWith('coleta-1', 'form-1', 'opcoes-1', 'segredo');
-    expect(root.querySelector('.resposta-textual')?.textContent).toBe('Texto enviado\nSegunda linha');
+    expect(api.consultarResposta).toHaveBeenCalledWith(acessoLink, 'form-1');
+    expect(api.opcoes).toHaveBeenCalledWith(acessoLink, 'form-1', 'opcoes-1');
+    expect(root.querySelector('.resposta-textual')?.textContent).toBe(
+      'Texto enviado\nSegunda linha',
+    );
     expect(root.textContent).toContain('Não se aplica');
     expect(root.textContent).not.toContain('opt-2');
     expect(root.querySelector('input, textarea, select, .submit-button')).toBeNull();
@@ -90,11 +123,15 @@ describe('App', () => {
 
   it('keeps completion visible and allows a retry when definitive answers fail to load', async () => {
     const [formulario] = fixtureDefinition.formularios;
-    api.consultar.mockReturnValueOnce(of({
-      ...fixtureDefinition,
-      formularios: [{ ...formulario, formularioConcluido: true }],
-    }));
-    api.consultarResposta.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    api.consultar.mockReturnValueOnce(
+      of({
+        ...fixtureDefinition,
+        formularios: [{ ...formulario, formularioConcluido: true }],
+      }),
+    );
+    api.consultarResposta.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503 })),
+    );
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -122,7 +159,7 @@ describe('App', () => {
     await secondLoad.whenStable();
 
     expect(api.consultar).toHaveBeenCalledTimes(2);
-    expect(api.consultar).toHaveBeenNthCalledWith(2, 'coleta-1', 'segredo');
+    expect(api.consultar).toHaveBeenNthCalledWith(2, acessoLink);
     expect((secondLoad.nativeElement as HTMLElement).textContent).toContain('Conhecer a equipe');
   });
 
@@ -132,11 +169,13 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.opcoes).not.toHaveBeenCalled();
-    (fixture.nativeElement as HTMLElement).querySelector('select')?.dispatchEvent(new Event('focus'));
+    (fixture.nativeElement as HTMLElement)
+      .querySelector('select')
+      ?.dispatchEvent(new Event('focus'));
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api.opcoes).toHaveBeenCalledWith('coleta-1', 'form-1', 'opcoes-1', 'segredo');
+    expect(api.opcoes).toHaveBeenCalledWith(acessoLink, 'form-1', 'opcoes-1');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Não se aplica');
   });
 
@@ -145,19 +184,25 @@ describe('App', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#field-texto-1')!;
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      '#field-texto-1',
+    )!;
     input.value = 'Resposta válida';
     input.dispatchEvent(new Event('input'));
-    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select')!;
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
+      'select',
+    )!;
     select.dispatchEvent(new Event('focus'));
     await fixture.whenStable();
     fixture.detectChanges();
     select.value = 'opt-2';
     select.dispatchEvent(new Event('change'));
-    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.submit-button')!.click();
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.submit-button')!
+      .click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api.submeter).toHaveBeenCalledWith('coleta-1', 'form-1', 'segredo', 'versao-1', [
+    expect(api.submeter).toHaveBeenCalledWith(acessoLink, 'form-1', 'versao-1', [
       { campoId: 'texto-1', valor: 'Resposta válida' },
       { campoId: 'opcoes-1', opcaoIds: ['opt-2'] },
     ]);
@@ -165,10 +210,15 @@ describe('App', () => {
   });
 
   it('maps a rejected field to an error and preserves its typed value', async () => {
-    api.submeter.mockReturnValue(throwError(() => new HttpErrorResponse({
-      status: 400,
-      error: { pendencias: [{ campoId: 'texto-1', motivo: 'CAMPO_OBRIGATORIO' }] },
-    })));
+    api.submeter.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: { pendencias: [{ campoId: 'texto-1', motivo: 'CAMPO_OBRIGATORIO' }] },
+          }),
+      ),
+    );
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -185,16 +235,20 @@ describe('App', () => {
     select.dispatchEvent(new Event('change'));
     root.querySelector<HTMLButtonElement>('.submit-button')!.click();
     fixture.detectChanges();
-    expect(root.querySelector('#field-error-texto-1')?.textContent).toContain('precisa ser revisada');
+    expect(root.querySelector('#field-error-texto-1')?.textContent).toContain(
+      'precisa ser revisada',
+    );
     expect(input.value).toBe('Texto que deve permanecer');
   });
 
   it('reconciles a submission conflict with the refreshed invitation state', async () => {
     api.submeter.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
-    api.consultar.mockReturnValueOnce(of(fixtureDefinition)).mockReturnValueOnce(of({
-      ...fixtureDefinition,
-      estadoParticipacao: 'ENCERRADA',
-    }));
+    api.consultar.mockReturnValueOnce(of(fixtureDefinition)).mockReturnValueOnce(
+      of({
+        ...fixtureDefinition,
+        estadoParticipacao: 'ENCERRADA',
+      }),
+    );
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -213,24 +267,32 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.consultar).toHaveBeenCalledTimes(2);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Esta coleta foi encerrada');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Esta coleta foi encerrada',
+    );
     expect((fixture.nativeElement as HTMLElement).querySelector('.submit-button')).toBeNull();
   });
 
   it('loads options on interaction for non-combobox selection controls', async () => {
-    api.consultar.mockReturnValueOnce(of({
-      ...fixtureDefinition,
-      formularios: [{
-        ...fixtureDefinition.formularios[0],
-        campos: [{
-          ...fixtureDefinition.formularios[0].campos[1],
-          tipo: 'SELECAO_MULTIPLA',
-          apresentacao: 'CAIXAS_SELECAO',
-          disponibilizacao: 'SOB_DEMANDA',
-          opcoes: undefined,
-        }],
-      }],
-    }));
+    api.consultar.mockReturnValueOnce(
+      of({
+        ...fixtureDefinition,
+        formularios: [
+          {
+            ...fixtureDefinition.formularios[0],
+            campos: [
+              {
+                ...fixtureDefinition.formularios[0].campos[1],
+                tipo: 'SELECAO_MULTIPLA',
+                apresentacao: 'CAIXAS_SELECAO',
+                disponibilizacao: 'SOB_DEMANDA',
+                opcoes: undefined,
+              },
+            ],
+          },
+        ],
+      }),
+    );
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -241,7 +303,7 @@ describe('App', () => {
     root.querySelector<HTMLButtonElement>('.load-options-button')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api.opcoes).toHaveBeenCalledWith('coleta-1', 'form-1', 'opcoes-1', 'segredo');
+    expect(api.opcoes).toHaveBeenCalledWith(acessoLink, 'form-1', 'opcoes-1');
     expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   });
 
@@ -250,6 +312,8 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Este convite não está disponível');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Este convite não está disponível',
+    );
   });
 });

@@ -10,6 +10,46 @@ import { DefinicaoConvite } from './formulario.service';
 const rotaNovaColeta = '/coletas/nova';
 const rotaSessao = '/api/sessao';
 const finalidade = 'Entender as necessidades da equipe';
+const formulariosRecebidos = '/api/convites-recebidos/convite-teste/formularios';
+const formularioRecebido = `${formulariosRecebidos}/form-teste`;
+const definicaoRecebida: DefinicaoConvite = {
+  coletaId: 'coleta-teste',
+  finalidade,
+  estadoParticipacao: 'ABERTA',
+  modalidade: 'ANONIMA',
+  participacaoCompleta: false,
+  prazoParticipacao: null,
+  formularios: [
+    {
+      formularioId: 'form-teste',
+      versaoId: 'versao-teste',
+      formularioConcluido: false,
+      campos: [
+        {
+          id: 'campo-texto',
+          tipo: 'TEXTO_CURTO',
+          rotulo: 'Sua sugestão',
+          obrigatorio: true,
+          ordem: 1,
+        },
+        {
+          id: 'campo-opcoes',
+          tipo: 'SELECAO_UNICA',
+          rotulo: 'Departamento',
+          obrigatorio: false,
+          ordem: 2,
+          apresentacao: 'COMBOBOX',
+          disponibilizacao: 'SOB_DEMANDA',
+        },
+      ],
+    },
+  ],
+};
+const rascunhoRecebido = {
+  versaoId: 'versao-teste',
+  respostas: [{ campoId: 'campo-texto', valor: 'Rascunho compartilhado' }],
+  editavel: true,
+};
 
 function obterFinalidade(pagina: HTMLElement): HTMLTextAreaElement {
   const campo = pagina.querySelector('textarea');
@@ -239,6 +279,140 @@ describe('Collection routes', () => {
     expect(window.location.pathname).toBe(rotaNovaColeta);
   });
 
+  function recebida(method: string, url: string) {
+    const request = http.expectOne({ method, url });
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    return request;
+  }
+
+  async function abrirConviteRecebido() {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste');
+    recebida('GET', formulariosRecebidos).flush(definicaoRecebida);
+    return fixture;
+  }
+
+  it('opens an account invitation, shares its saved draft and loads options on demand', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    expect(pagina.querySelector('h1')?.textContent).toBe(finalidade);
+    expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+    expect(pagina.textContent).not.toMatch(/Administrar|Resultados|Formulário concluído/);
+    const opcoes = `${formularioRecebido}/campos/campo-opcoes/opcoes`;
+    http.expectNone(opcoes);
+    pagina.querySelector('select')?.dispatchEvent(new Event('focus'));
+    recebida('GET', opcoes).flush([{ id: 'suporte', rotulo: 'Suporte', classificacao: 'COMUM' }]);
+    await fixture.whenStable();
+    expect(pagina.querySelector('select')?.textContent).toContain('Suporte');
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    const salvar = recebida('PUT', `${formularioRecebido}/rascunho`);
+    expect(salvar.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    salvar.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Rascunho salvo');
+    expect(pagina.textContent).not.toContain('Formulário concluído');
+    expect(pagina.querySelector('.submit-button')).not.toBeNull();
+  });
+
+  it('submits by account and replaces the editor with the definitive response', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    pagina.querySelector<HTMLButtonElement>('.submit-button')?.click();
+    const envio = recebida('POST', `${formularioRecebido}/respostas`);
+    expect(envio.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    envio.flush(
+      { formularioConcluido: true, participacaoCompleta: true },
+      { status: 201, statusText: 'Created' },
+    );
+    await fixture.whenStable();
+    recebida('GET', `${formularioRecebido}/resposta`).flush({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Participação concluída');
+    expect(pagina.querySelector('.resposta-textual')?.textContent).toBe('Rascunho compartilhado');
+    expect(pagina.querySelector('.submit-button')).toBeNull();
+  });
+
+  it.each(['concluído', 'encerrado'])(
+    'reconciles a submission conflict as %s without resubmitting',
+    async (estado) => {
+      const fixture = await abrirConviteRecebido();
+      const pagina: HTMLElement = fixture.nativeElement;
+      recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+      await fixture.whenStable();
+      pagina.querySelector<HTMLButtonElement>('.submit-button')?.click();
+      recebida('POST', `${formularioRecebido}/respostas`).flush(
+        {},
+        { status: 409, statusText: 'Conflict' },
+      );
+      recebida('GET', formulariosRecebidos).flush({
+        ...definicaoRecebida,
+        estadoParticipacao: estado === 'encerrado' ? 'ENCERRADA' : 'ABERTA',
+        formularios: [
+          { ...definicaoRecebida.formularios[0], formularioConcluido: estado === 'concluído' },
+        ],
+      });
+      await fixture.whenStable();
+      if (estado === 'concluído') {
+        recebida('GET', `${formularioRecebido}/resposta`).flush({
+          versaoId: 'versao-teste',
+          respostas: rascunhoRecebido.respostas,
+        });
+        await fixture.whenStable();
+        expect(pagina.textContent).toContain('Formulário concluído');
+      } else {
+        recebida('GET', `${formularioRecebido}/rascunho`).flush({
+          ...rascunhoRecebido,
+          editavel: false,
+        });
+        await fixture.whenStable();
+        expect(pagina.textContent).toContain('Esta coleta foi encerrada');
+        expect(pagina.querySelector('input')?.readOnly).toBe(true);
+        expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+      }
+      expect(pagina.textContent).not.toContain('Salvar rascunho');
+      expect(pagina.querySelector('.submit-button')).toBeNull();
+      http.expectNone({ method: 'POST', url: `${formularioRecebido}/respostas` });
+    },
+  );
+
+  it('does not treat a draft read failure as missing and confirms access after a draft 404', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 503, statusText: 'Unavailable' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Não foi possível carregar o rascunho');
+    expect(pagina.querySelector('input')).toBeNull();
+    pagina.querySelector('button')?.click();
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 404, statusText: 'Not Found' },
+    );
+    const progresso = recebida('GET', formulariosRecebidos);
+    await fixture.whenStable();
+    expect(pagina.querySelector('input')).toBeNull();
+    progresso.flush(definicaoRecebida);
+    await fixture.whenStable();
+    expect(pagina.querySelector('input')?.value).toBe('');
+    expect(pagina.querySelector('.submit-button')).not.toBeNull();
+  });
+
   it('opens the invitation at its existing address with its credential and without consulting the session', async () => {
     const fixture = await abrirPagina('/coletas/coleta-teste/formulario#convite%20teste');
     const pagina: HTMLElement = fixture.nativeElement;
@@ -271,6 +445,9 @@ describe('Collection routes', () => {
       prazoParticipacao: null,
       modalidade: 'ANONIMA',
     } satisfies DefinicaoConvite);
+    const rascunho = http.expectOne('/api/coletas/coleta-teste/formularios/form-teste/rascunho');
+    expect(rascunho.request.headers.get('Authorization')).toBe('Bearer convite teste');
+    rascunho.flush({ versaoId: 'versao-teste', respostas: [], editavel: true });
     await fixture.whenStable();
 
     expect(pagina.querySelector('h1')?.textContent).toBe('Conhecer a equipe');
@@ -344,6 +521,9 @@ describe('Collection routes', () => {
       prazoParticipacao: null,
       modalidade: 'ANONIMA',
     } satisfies DefinicaoConvite);
+    http
+      .expectOne(`${formularios}/form-teste/rascunho`)
+      .flush({ versaoId: 'versao-publicada', respostas: [], editavel: true });
     const urlOpcoes = `${formularios}/form-teste/campos/campo-departamento/opcoes`;
     await fixture.whenStable();
     http.expectNone(urlOpcoes);

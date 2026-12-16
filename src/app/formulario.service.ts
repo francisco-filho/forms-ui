@@ -1,6 +1,6 @@
-import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ConfigService } from './config.service';
 
 export interface Opcao {
@@ -52,42 +52,111 @@ export interface RespostaDefinitiva {
   respostas: ValorResposta[];
 }
 
+export interface RascunhoFormulario extends RespostaDefinitiva {
+  editavel: boolean;
+}
+
+export interface ProgressoParticipacao {
+  formularioConcluido: boolean;
+  participacaoCompleta: boolean;
+}
+
+export type AcessoConvite =
+  { tipo: 'link'; id: string; credencial: string } | { tipo: 'sessao'; id: string };
+
 @Injectable({ providedIn: 'root' })
 export class FormularioService {
   private readonly http = inject(HttpClient);
   private readonly config = inject(ConfigService);
 
-  consultar(coletaId: string, credencial: string): Observable<DefinicaoConvite> {
-    return this.http.get<DefinicaoConvite>(this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios`), {
-      headers: this.cabecalho(credencial),
-      cache: 'no-store',
-    });
+  consultar(acesso: AcessoConvite): Observable<DefinicaoConvite> {
+    return this.http.get<DefinicaoConvite>(this.url(acesso), this.opcoesHttp(acesso));
   }
 
-  opcoes(coletaId: string, formularioId: string, campoId: string, credencial: string): Observable<Opcao[]> {
+  opcoes(acesso: AcessoConvite, formularioId: string, campoId: string): Observable<Opcao[]> {
     return this.http.get<Opcao[]>(
-      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/campos/${encodeURIComponent(campoId)}/opcoes`),
-      { headers: this.cabecalho(credencial), cache: 'no-store' },
+      this.url(acesso, formularioId, `/campos/${encodeURIComponent(campoId)}/opcoes`),
+      this.opcoesHttp(acesso),
     );
   }
 
-  consultarResposta(coletaId: string, formularioId: string, credencial: string): Observable<RespostaDefinitiva> {
+  consultarResposta(acesso: AcessoConvite, formularioId: string): Observable<RespostaDefinitiva> {
     return this.http.get<RespostaDefinitiva>(
-      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/resposta`),
-      { headers: this.cabecalho(credencial), cache: 'no-store' },
+      this.url(acesso, formularioId, '/resposta'),
+      this.opcoesHttp(acesso),
     );
   }
 
-  submeter(coletaId: string, formularioId: string, credencial: string, versaoId: string, respostas: ValorResposta[]) {
-    return this.http.post<{ formularioConcluido: boolean; participacaoCompleta: boolean }>(
-      this.config.apiUrl(`/coletas/${encodeURIComponent(coletaId)}/formularios/${encodeURIComponent(formularioId)}/respostas`),
-      { versaoId, respostas },
-      { headers: this.cabecalho(credencial), cache: 'no-store' },
+  consultarRascunho(acesso: AcessoConvite, formularioId: string): Observable<RascunhoFormulario> {
+    return this.http.get<RascunhoFormulario>(
+      this.url(acesso, formularioId, '/rascunho'),
+      this.opcoesHttp(acesso),
     );
   }
 
-  private cabecalho(credencial: string): HttpHeaders {
-    return new HttpHeaders({ Authorization: `Bearer ${credencial}` });
+  salvarRascunho(
+    acesso: AcessoConvite,
+    formularioId: string,
+    versaoId: string,
+    respostas: ValorResposta[],
+  ): Observable<void> {
+    return this.http
+      .put<void>(
+        this.url(acesso, formularioId, '/rascunho'),
+        { versaoId, respostas },
+        {
+          ...this.opcoesHttp(acesso),
+          observe: 'response',
+        },
+      )
+      .pipe(
+        map(({ status }) => {
+          if (status !== 204) throw new Error('Rascunho não confirmado.');
+        }),
+      );
+  }
+
+  submeter(
+    acesso: AcessoConvite,
+    formularioId: string,
+    versaoId: string,
+    respostas: ValorResposta[],
+  ): Observable<ProgressoParticipacao> {
+    return this.http
+      .post<ProgressoParticipacao>(
+        this.url(acesso, formularioId, '/respostas'),
+        { versaoId, respostas },
+        {
+          ...this.opcoesHttp(acesso),
+          observe: 'response',
+        },
+      )
+      .pipe(
+        map(({ status, body }) => {
+          if (
+            status !== 201 ||
+            body?.formularioConcluido !== true ||
+            typeof body.participacaoCompleta !== 'boolean'
+          ) {
+            throw new Error('Submissão não confirmada.');
+          }
+          return body;
+        }),
+      );
+  }
+
+  private url(acesso: AcessoConvite, formularioId?: string, sufixo = ''): string {
+    const id = encodeURIComponent(acesso.id);
+    const caminho = `/formularios${formularioId ? '/' + encodeURIComponent(formularioId) : ''}${sufixo}`;
+    return acesso.tipo === 'sessao'
+      ? this.config.apiUrlMesmaOrigem(`/convites-recebidos/${id}${caminho}`)
+      : this.config.apiUrl(`/coletas/${id}${caminho}`);
+  }
+
+  private opcoesHttp(acesso: AcessoConvite) {
+    return acesso.tipo === 'sessao'
+      ? ({ cache: 'no-store' } as const)
+      : ({ headers: { Authorization: `Bearer ${acesso.credencial}` }, cache: 'no-store' } as const);
   }
 }
 

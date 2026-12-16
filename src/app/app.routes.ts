@@ -21,6 +21,12 @@ export const routes: Routes = [
   },
   { path: 'convites-recebidos', component: ListaConta, title: 'Forms · Convites recebidos' },
   {
+    path: 'convites-recebidos/:conviteId',
+    component: App,
+    data: { porSessao: true },
+    title: tituloConvite,
+  },
+  {
     path: 'coletas/:coletaId/distribuicao',
     component: DistribuicaoPage,
     title: 'Forms · Distribuição da Coleta',
