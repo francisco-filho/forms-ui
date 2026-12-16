@@ -12,7 +12,7 @@ ng serve
 
 Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files. In development, API calls use `/api`; `ng serve` forwards that prefix to `http://127.0.0.1:8080` and removes it before sending the request. Start the API on port 8080 and restart `ng serve` after changing `proxy.conf.json`. To use a separate API host outside this proxy, set the `content` of the `meta[name="forms-api-base-url"]` element in `src/index.html` (for example, `https://api.example.com`) or inject that meta value in the deployment HTML.
 
-The homepage (`/`) links to collection creation and the public option catalog.
+The homepage (`/`) links to collection creation, the public option catalog, **Minhas Coletas** and **Convites recebidos**. The two account lists offer **Entrar com Google** and check the session before showing records. Sign-in returns to the list you started from; if it doesn't complete, try again from that list.
 
 To prepare a collection, open `http://localhost:4200/coletas/nova` and choose **Entrar com Google**. The API handles sign-in and sends the browser back to `/coletas/nova`; a cancelled or unsuccessful sign-in returns with `?entrada=nao-concluida` so you can try again. No Forms registration is needed. The editor opens only after `GET /api/sessao` confirms the session. Session and creation requests always use `/api` on the same origin as the UI, regardless of the API host override.
 

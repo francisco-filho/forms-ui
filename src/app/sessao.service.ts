@@ -3,11 +3,17 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { ConfigService } from './config.service';
 
+export type DestinoEntrada = 'minhas-coletas' | 'convites-recebidos';
+
 @Injectable({ providedIn: 'root' })
 export class SessaoService {
   private readonly http = inject(HttpClient);
   private readonly url = inject(ConfigService).apiUrlMesmaOrigem('/sessao');
   readonly entradaUrl = `${this.url}/entrar`;
+
+  entradaPara(destino: DestinoEntrada): string {
+    return `${this.entradaUrl}?destino=${destino}`;
+  }
 
   consultar(): Observable<boolean> {
     return this.http

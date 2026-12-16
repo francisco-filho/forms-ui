@@ -13,6 +13,8 @@ import { RouterLink } from '@angular/router';
       </header>
       <nav class="flex flex-wrap gap-3" aria-label="Ações principais">
         <a class="secondary-button" routerLink="/coletas/nova">Criar Coleta</a>
+        <a class="secondary-button" routerLink="/minhas-coletas">Minhas Coletas</a>
+        <a class="secondary-button" routerLink="/convites-recebidos">Convites recebidos</a>
         <a class="secondary-button" routerLink="/tipos-de-opcoes">Tipos de Opções</a>
       </nav>
     </main>

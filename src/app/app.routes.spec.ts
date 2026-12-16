@@ -57,7 +57,7 @@ describe('Collection routes', () => {
     return fixture;
   }
 
-  it('opens the homepage with only the two public entry links and makes no API calls', async () => {
+  it('opens the homepage with the collection, account and option catalog links without API calls', async () => {
     const fixture = await abrirPagina('/');
     const pagina: HTMLElement = fixture.nativeElement;
     const links = [...pagina.querySelectorAll('a')].map((link) => [
@@ -68,10 +68,98 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('h1')?.textContent).toBe('Forms');
     expect(links).toEqual([
       ['Criar Coleta', new URL(rotaNovaColeta, window.location.origin).href],
+      ['Minhas Coletas', new URL('/minhas-coletas', window.location.origin).href],
+      ['Convites recebidos', new URL('/convites-recebidos', window.location.origin).href],
       ['Tipos de Opções', new URL('/tipos-de-opcoes', window.location.origin).href],
     ]);
     expect(pagina.textContent).not.toContain('Este convite não está disponível');
     http.expectNone(() => true);
+  });
+
+  const listas = [
+    {
+      destino: 'minhas-coletas',
+      api: '/api/coletas',
+      titulo: 'Minhas Coletas',
+      item: { coletaId: 'coleta-teste', finalidade },
+      acao: `Administrar: ${finalidade}`,
+      detalhe: '/minhas-coletas/coleta-teste/administracao',
+      vazio: 'Nenhuma Coleta encontrada.',
+    },
+    {
+      destino: 'convites-recebidos',
+      api: '/api/convites-recebidos',
+      titulo: 'Convites recebidos',
+      item: { conviteId: 'convite-teste', finalidade },
+      acao: `Abrir Formulários: ${finalidade}`,
+      detalhe: '/convites-recebidos/convite-teste',
+      vazio: 'Nenhum convite disponível para esta sessão.',
+    },
+  ];
+
+  describe.each(listas)('$titulo', ({ destino, api, titulo, item, acao, detalhe, vazio }) => {
+    it('waits for the session and displays only the matching list and action', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      expect(pagina.querySelector('h1')?.textContent).toBe(titulo);
+      expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+      http.expectNone(api);
+      http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+      const lista = http.expectOne({ method: 'GET', url: api });
+      expect(lista.request.headers.has('Authorization')).toBe(false);
+      lista.flush([item]);
+      await fixture.whenStable();
+      const links = pagina.querySelectorAll<HTMLAnchorElement>('li a');
+      expect(links).toHaveLength(1);
+      expect(links[0].textContent?.trim()).toBe(acao);
+      expect(links[0].href).toBe(new URL(detalhe, window.location.origin).href);
+    });
+
+    it('offers a targeted sign-in after cancellation without requesting protected data', async () => {
+      const fixture = await abrirPagina(`/${destino}?entrada=nao-concluida`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: false });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível concluir a entrada',
+      );
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(
+        `${rotaSessao}/entrar?destino=${destino}`,
+      );
+      expect(window.location.pathname).toBe(`/${destino}`);
+      http.expectNone(api);
+    });
+
+    it('offers sign-in without a list if the session expires before the list responds', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush({}, { status: 401, statusText: 'Unauthorized' });
+      await fixture.whenStable();
+      expect(pagina.querySelector('a')?.textContent).toBe('Entrar com Google');
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(
+        `${rotaSessao}/entrar?destino=${destino}`,
+      );
+      expect(pagina.textContent).not.toContain(vazio);
+    });
+
+    it('distinguishes a failed read from a confirmed empty list', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush({}, { status: 503, statusText: 'Unavailable' });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível carregar',
+      );
+      expect(pagina.textContent).not.toContain(vazio);
+      pagina.querySelector('button')?.click();
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush([]);
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="status"]')?.textContent).toBe(vazio);
+      expect(pagina.querySelector('[role="alert"]')).toBeNull();
+    });
   });
 
   it('allows another attempt after an unsuccessful sign-in without using the external API host', async () => {
