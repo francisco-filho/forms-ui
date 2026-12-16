@@ -2,8 +2,12 @@
   <header class="intro-card">
     <div class="intro-copy">
       <span class="eyebrow">Coletas</span>
-      <h1>Distribuição da Coleta</h1>
-      <p>Gerencie os destinatários dos convites desta Coleta pelo link privado.</p>
+      @if (porSessao) {
+        <h1>Administração da Coleta</h1>
+      } @else {
+        <h1>Distribuição da Coleta</h1>
+        <p>Gerencie os destinatários dos convites desta Coleta pelo link privado.</p>
+      }
     </div>
   </header>
 
@@ -12,8 +16,18 @@
   @switch (estado()) {
     @case ('indisponivel') {
       <p class="state-banner" role="alert">
-        Esta distribuição não está disponível. Verifique o link privado da Coleta.
+        @if (porSessao) {
+          Esta administração não está disponível.
+        } @else {
+          Esta distribuição não está disponível. Verifique o link privado da Coleta.
+        }
       </p>
+    }
+    @case ('sem-sessao') {
+      <p role="alert">
+        A sessão não está disponível. Entre novamente para administrar suas Coletas.
+      </p>
+      <a class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
     }
     @case ('erro') {
       <div class="form-panel single-panel">
@@ -130,12 +144,179 @@
             }
           </ul>
           @if (distribuicao()?.situacao === 'EM_ENVIO') {
-            <button class="secondary-button" type="button" (click)="atualizarSituacao()">
+            <button
+              class="secondary-button"
+              type="button"
+              [disabled]="gravacao() !== null"
+              (click)="atualizarSituacao()"
+            >
               Atualizar situação
             </button>
           }
         }
       </section>
+
+      @if (distribuicao()?.participacao; as participacao) {
+        <section class="form-panel single-panel" aria-labelledby="participacao">
+          <h2 id="participacao">Participação</h2>
+          <p>Estado da participação: {{ rotulosParticipacao[participacao.estado] }}</p>
+          @if (emPreparacao()) {
+            <form class="grid gap-2" (submit)="$event.preventDefault(); salvarPrazo()">
+              <label for="prazo-participacao">Prazo de participação</label>
+              <input
+                #campoPrazo
+                class="text-control"
+                id="prazo-participacao"
+                type="text"
+                aria-describedby="ajuda-prazo"
+                [value]="prazo()"
+                [disabled]="gravacao() !== null"
+                [attr.aria-invalid]="erroAdmin()?.campo === 'prazo' ? 'true' : null"
+                [attr.aria-errormessage]="erroAdmin()?.campo === 'prazo' ? 'erro-admin' : null"
+                (input)="prazo.set(campoPrazo.value)"
+              />
+              <p id="ajuda-prazo">
+                Use data, hora e deslocamento UTC (ex.: 2030-12-31T18:00:00-03:00). Para remover o
+                prazo, deixe vazio e salve.
+              </p>
+              <button
+                class="secondary-button"
+                type="submit"
+                [disabled]="gravacao() !== null || (prazo().trim() || null) === participacao.prazo"
+              >
+                Salvar prazo
+              </button>
+            </form>
+            <form class="grid gap-2" (submit)="$event.preventDefault(); salvarModalidade()">
+              <label for="modalidade">Modalidade</label>
+              <select
+                #campoModalidade
+                class="text-control"
+                id="modalidade"
+                [value]="modalidade()"
+                [disabled]="gravacao() !== null"
+                [attr.aria-invalid]="erroAdmin()?.campo === 'modalidade' ? 'true' : null"
+                [attr.aria-errormessage]="erroAdmin()?.campo === 'modalidade' ? 'erro-admin' : null"
+                (change)="definirModalidade(campoModalidade.value)"
+              >
+                <option value="ANONIMA">Anônima</option>
+                <option value="IDENTIFICADA">Identificada</option>
+              </select>
+              <button
+                class="secondary-button"
+                type="submit"
+                [disabled]="gravacao() !== null || modalidade() === participacao.modalidade"
+              >
+                Salvar modalidade
+              </button>
+            </form>
+          } @else {
+            <p>Prazo: {{ participacao.prazo ?? 'Sem prazo' }}</p>
+            <p>
+              Modalidade: {{ participacao.modalidade === 'ANONIMA' ? 'Anônima' : 'Identificada' }}
+            </p>
+          }
+          @if (participacao.estado === 'ABERTA') {
+            @if (confirmarEncerramento()) {
+              <p id="aviso-encerramento" role="status">
+                Após encerrar, não será possível reabrir a Coleta nem receber novas respostas.
+              </p>
+              <button
+                class="secondary-button"
+                type="button"
+                [disabled]="gravacao() !== null"
+                aria-describedby="aviso-encerramento"
+                (click)="encerrar()"
+              >
+                Confirmar encerramento
+              </button>
+              <button
+                class="secondary-button"
+                type="button"
+                [disabled]="gravacao() !== null"
+                (click)="confirmarEncerramento.set(false)"
+              >
+                Cancelar encerramento
+              </button>
+            } @else {
+              <button
+                class="secondary-button"
+                type="button"
+                [disabled]="gravacao() !== null"
+                (click)="confirmarEncerramento.set(true)"
+              >
+                Encerrar Coleta
+              </button>
+            }
+          }
+        </section>
+        @if (participacao.estado !== 'EM_PREPARACAO') {
+          <section class="form-panel single-panel" aria-labelledby="acessos-consulta">
+            <h2 id="acessos-consulta">Acessos de consulta</h2>
+            @switch (estadoAcessos()) {
+              @case ('carregando') {
+                <p role="status">Carregando acessos de consulta…</p>
+              }
+              @case ('erro') {
+                <p role="alert">Não foi possível consultar os acessos.</p>
+                <button
+                  class="secondary-button"
+                  type="button"
+                  [disabled]="gravacao() !== null"
+                  (click)="consultarAcessos()"
+                >
+                  Consultar acessos novamente
+                </button>
+              }
+              @case ('pronto') {
+                @if (acessos()?.length) {
+                  <ul class="grid gap-2">
+                    @for (acesso of acessos(); track acesso.acessoId) {
+                      <li>
+                        <p>{{ acesso.email }} — {{ rotulosEnvio[acesso.situacaoEnvio] }}</p>
+                        <button
+                          class="secondary-button"
+                          type="button"
+                          [disabled]="gravacao() !== null"
+                          [attr.aria-label]="'Revogar acesso de ' + acesso.email"
+                          (click)="revogar(acesso.acessoId)"
+                        >
+                          Revogar acesso
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p>Nenhum acesso de consulta.</p>
+                }
+                <form class="grid gap-2" (submit)="$event.preventDefault(); conceder()">
+                  <label for="email-consulta">E-mail para acesso de consulta</label>
+                  <input
+                    #emailAcesso
+                    class="text-control"
+                    id="email-consulta"
+                    type="email"
+                    required
+                    [value]="emailConsulta()"
+                    [disabled]="gravacao() !== null"
+                    [attr.aria-invalid]="erroAdmin()?.campo === 'email' ? 'true' : null"
+                    [attr.aria-errormessage]="erroAdmin()?.campo === 'email' ? 'erro-admin' : null"
+                    (input)="emailConsulta.set(emailAcesso.value)"
+                  />
+                  <button
+                    class="secondary-button"
+                    type="submit"
+                    [disabled]="gravacao() !== null || !emailConsulta().trim()"
+                  >
+                    Conceder acesso
+                  </button>
+                </form>
+              }
+            }
+          </section>
+        }
+        <p id="erro-admin" class="field-error" role="alert">{{ erroAdmin()?.mensagem }}</p>
+      }
     }
   }
 </main>

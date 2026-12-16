@@ -13,6 +13,12 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', component: Inicio, title: 'Forms' },
   { path: 'coletas/nova', component: NovaColeta, title: 'Forms · Nova Coleta' },
   { path: 'minhas-coletas', component: ListaConta, title: 'Forms · Minhas Coletas' },
+  {
+    path: 'minhas-coletas/:coletaId/administracao',
+    component: DistribuicaoPage,
+    data: { porSessao: true },
+    title: 'Forms · Administração da Coleta',
+  },
   { path: 'convites-recebidos', component: ListaConta, title: 'Forms · Convites recebidos' },
   {
     path: 'coletas/:coletaId/distribuicao',

@@ -14,6 +14,10 @@ const coletaId = '12345678-1234-5678-9abc-123456789abc';
 const rota = `/coletas/${coletaId}/distribuicao`;
 const linkPrivado = `${rota}#privado%2Bteste`;
 const baseApi = `/api/coletas/${coletaId}`;
+const rotaConta = `/minhas-coletas/${coletaId}/administracao`;
+const apiConta = `${baseApi}/administracao`;
+const prazoSalvo = '2030-12-31T18:00:00-03:00';
+const semCorpo = { status: 204, statusText: 'No Content' };
 
 function emPreparacao(...emails: string[]): Distribuicao {
   return {
@@ -42,6 +46,24 @@ describe('Distribuição da Coleta', () => {
     expect(chamada.request.headers.get('Authorization')).toBe(`Bearer ${credencial}`);
     expect(chamada.request.cache).toBe('no-store');
     return chamada;
+  }
+
+  function conta(method: string, operacao: string): TestRequest {
+    const chamada = http.expectOne({ method, url: `${apiConta}/${operacao}` });
+    expect(chamada.request.headers.has('Authorization')).toBe(false);
+    expect(chamada.request.cache).toBe('no-store');
+    return chamada;
+  }
+
+  function preencher(campo: HTMLInputElement, valor: string): void {
+    campo.value = valor;
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function campo(id: string): HTMLInputElement {
+    const input = pagina.querySelector<HTMLInputElement>(`#${id}`);
+    if (!input) throw new Error(`Campo não encontrado: ${id}`);
+    return input;
   }
 
   async function abrir(link = linkPrivado): Promise<void> {
@@ -75,6 +97,162 @@ describe('Distribuição da Coleta', () => {
     campo.value = email;
     campo.dispatchEvent(new Event('input', { bubbles: true }));
   }
+
+  it('salva configuração por sessão, preserva o deslocamento, remove o prazo com null e não envia', async () => {
+    const inicial = {
+      ...emPreparacao('inicial@example.test'),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    };
+    await abrir(`${rotaConta}#ignorado`);
+    conta('GET', 'distribuicao').flush(inicial);
+    await estabilizar();
+    expect(buscarBotao('Conceder acesso')).toBeUndefined();
+    editar(0, 'corrigido@example.test');
+    await estabilizar();
+    botao('Salvar lista').click();
+    const destinatarios = conta('PUT', 'destinatarios');
+    expect(destinatarios.request.body).toEqual({ destinatarios: ['corrigido@example.test'] });
+    destinatarios.flush(null, semCorpo);
+    const comDestinatarios = { ...inicial, ...emPreparacao('corrigido@example.test') };
+    conta('GET', 'distribuicao').flush(comDestinatarios);
+    await estabilizar();
+    preencher(campo('prazo-participacao'), prazoSalvo);
+    await estabilizar();
+    botao('Salvar prazo').click();
+    const prazo = conta('PUT', 'prazo-participacao');
+    expect(prazo.request.body).toEqual({ prazoParticipacao: prazoSalvo });
+    prazo.flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush({ ...comDestinatarios, prazoParticipacao: prazoSalvo });
+    await estabilizar();
+    expect(campo('prazo-participacao').value).toBe(prazoSalvo);
+    preencher(campo('prazo-participacao'), '');
+    await estabilizar();
+    botao('Salvar prazo').click();
+    const remover = conta('PUT', 'prazo-participacao');
+    expect(remover.request.body).toEqual({ prazoParticipacao: null });
+    remover.flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush(comDestinatarios);
+    await estabilizar();
+    const modalidade = pagina.querySelector('select');
+    if (!modalidade) throw new Error('Modalidade não encontrada');
+    modalidade.value = 'IDENTIFICADA';
+    modalidade.dispatchEvent(new Event('change', { bubbles: true }));
+    await estabilizar();
+    botao('Salvar modalidade').click();
+    const salvar = conta('PUT', 'modalidade');
+    expect(salvar.request.body).toEqual({ modalidade: 'IDENTIFICADA' });
+    salvar.flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush({ ...comDestinatarios, modalidade: 'IDENTIFICADA' });
+    await estabilizar();
+    expect(pagina.querySelector('select')?.value).toBe('IDENTIFICADA');
+    http.expectNone((req) => req.method === 'POST');
+  });
+
+  it('reconcilia envio incerto e encerra a participação mesmo durante o envio', async () => {
+    await abrir(rotaConta);
+    conta('GET', 'distribuicao').flush({
+      ...emPreparacao('ana@example.test'),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    });
+    await estabilizar();
+    botao('Enviar convites').click();
+    conta('POST', 'envio').flush({}, { status: 503, statusText: 'Unavailable' });
+    const leitura = conta('GET', 'distribuicao');
+    await estabilizar();
+    expect(buscarBotao('Enviar convites')).toBeUndefined();
+    const emEnvio = {
+      ...encerrada(['ana@example.test', 'ACEITO_SMTP']),
+      situacao: 'EM_ENVIO',
+      estadoParticipacao: 'ABERTA',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    };
+    leitura.flush(emEnvio);
+    conta('GET', 'acessos-consulta').flush({ acessos: [] });
+    await estabilizar();
+    expect(pagina.textContent).toContain('Aceito pelo servidor de e-mail');
+    expect(pagina.textContent).toContain('não garante a chegada');
+    expect(buscarBotao('Enviar convites')).toBeUndefined();
+    botao('Encerrar Coleta').click();
+    await estabilizar();
+    http.expectNone({ method: 'PUT', url: `${apiConta}/encerramento` });
+    botao('Confirmar encerramento').click();
+    conta('PUT', 'encerramento').flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush({ ...emEnvio, estadoParticipacao: 'ENCERRADA' });
+    conta('GET', 'acessos-consulta').flush({ acessos: [] });
+    await estabilizar();
+    expect(pagina.textContent).toContain('Estado da participação: Encerrada');
+    expect(buscarBotao('Encerrar Coleta')).toBeUndefined();
+    expect(buscarBotao('Atualizar situação')).toBeDefined();
+    http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
+  });
+
+  it('concede e revoga acesso de consulta pela conta sem exibir links', async () => {
+    await abrir(rotaConta);
+    conta('GET', 'distribuicao').flush({
+      ...encerrada(),
+      estadoParticipacao: 'ENCERRADA',
+      prazoParticipacao: prazoSalvo,
+      modalidade: 'ANONIMA',
+    });
+    conta('GET', 'acessos-consulta').flush({ acessos: [] });
+    await estabilizar();
+    preencher(campo('email-consulta'), 'consulta@example.test');
+    await estabilizar();
+    botao('Conceder acesso').click();
+    const conceder = conta('POST', 'acessos-consulta');
+    expect(conceder.request.body).toEqual({ email: 'consulta@example.test' });
+    conceder.flush({ acessoId: 'id-acesso', situacaoEnvio: 'ACEITO_SMTP', link: 'segredo' });
+    conta('GET', 'acessos-consulta').flush({
+      acessos: [
+        {
+          acessoId: 'id-acesso',
+          situacaoEnvio: 'ACEITO_SMTP',
+          email: 'consulta@example.test',
+          link: 'segredo',
+        },
+      ],
+    });
+    await estabilizar();
+    expect(pagina.textContent).toContain('Envio do acesso: Aceito pelo servidor de e-mail');
+    expect(pagina.textContent).toContain('consulta@example.test');
+    expect(pagina.textContent).not.toContain('segredo');
+    expect(pagina.querySelector('a')).toBeNull();
+    botao('Revogar acesso').click();
+    conta('DELETE', 'acessos-consulta/id-acesso').flush(null, semCorpo);
+    conta('GET', 'acessos-consulta').flush({ acessos: [] });
+    await estabilizar();
+    expect(pagina.textContent).toContain('Acesso revogado');
+    expect(pagina.textContent).not.toContain('consulta@example.test');
+  });
+
+  it('associa a rejeição do prazo ao campo sem descartar o valor digitado', async () => {
+    await abrir(rotaConta);
+    conta('GET', 'distribuicao').flush({
+      ...emPreparacao(),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    });
+    await estabilizar();
+    const prazo = campo('prazo-participacao');
+    preencher(prazo, 'data sem deslocamento');
+    await estabilizar();
+    botao('Salvar prazo').click();
+    conta('PUT', 'prazo-participacao').flush(
+      { pendencias: ['prazoParticipacao'] },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await estabilizar();
+    expect(prazo.value).toBe('data sem deslocamento');
+    expect(prazo.getAttribute('aria-invalid')).toBe('true');
+    expect(pagina.querySelector('#erro-admin')?.textContent).toContain('alteração não foi aceita');
+    expect(pagina.textContent).not.toContain('Prazo salvo');
+  });
 
   it('edita os destinatários, salva sem enviar e reabre com a lista retornada pela API', async () => {
     await abrir();

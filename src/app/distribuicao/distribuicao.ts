@@ -15,11 +15,16 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { Observable, Subject, distinctUntilChanged, filter, map, startWith, takeUntil } from 'rxjs';
+import { SessaoService } from '../sessao.service';
 import {
+  AcessoAdministracao,
+  AcessoConsulta,
   AcessoDistribuicao,
   Destinatario,
   Distribuicao,
   DistribuicaoService,
+  Modalidade,
+  Participacao,
 } from './distribuicao.service';
 import { lerPendencias, validarParaEnvio } from './pendencias-distribuicao';
 
@@ -28,8 +33,15 @@ interface EmailEmEdicao {
   email: string;
 }
 
-type EstadoPagina = 'carregando' | 'indisponivel' | 'erro' | 'pronta' | 'reconciliando' | 'incerta';
-type Gravacao = 'salvando' | 'enviando';
+type EstadoPagina =
+  'carregando' | 'indisponivel' | 'erro' | 'pronta' | 'reconciliando' | 'incerta' | 'sem-sessao';
+type Gravacao = 'salvando' | 'enviando' | 'administrando';
+type CampoAdmin = 'prazo' | 'modalidade' | 'email';
+const rotulosParticipacao: Record<Participacao['estado'], string> = {
+  EM_PREPARACAO: 'Em preparação',
+  ABERTA: 'Aberta',
+  ENCERRADA: 'Encerrada',
+};
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const rotulosEnvio: Record<Destinatario['situacaoEnvio'], string> = {
   PENDENTE: 'Aguardando despacho',
@@ -52,10 +64,22 @@ export class DistribuicaoPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly mudouAcesso = new Subject<void>();
+  private readonly novaConsultaAcessos = new Subject<void>();
   private readonly camposEmail = viewChildren<ElementRef<HTMLInputElement>>('campoEmail');
   private readonly botaoAdicionar = viewChild<ElementRef<HTMLButtonElement>>('botaoAdicionar');
   private acesso: AcessoDistribuicao | null = null;
   private proximoId = 0;
+
+  protected readonly porSessao = this.rota.snapshot.data['porSessao'] === true;
+  protected readonly entradaUrl = inject(SessaoService).entradaPara('minhas-coletas');
+  protected readonly prazo = signal('');
+  protected readonly modalidade = signal<Modalidade>('ANONIMA');
+  protected readonly emailConsulta = signal('');
+  protected readonly confirmarEncerramento = signal(false);
+  protected readonly erroAdmin = signal<{ mensagem: string; campo?: CampoAdmin } | null>(null);
+  protected readonly acessos = signal<AcessoConsulta[] | null>(null);
+  protected readonly estadoAcessos = signal<'carregando' | 'erro' | 'pronto'>('carregando');
+  protected readonly rotulosParticipacao = rotulosParticipacao;
 
   protected readonly estado = signal<EstadoPagina>('carregando');
   protected readonly distribuicao = signal<Distribuicao | null>(null);
@@ -70,6 +94,7 @@ export class DistribuicaoPage implements OnInit {
     if (this.estado() === 'reconciliando') return 'Consultando a situação da tentativa de envio…';
     if (this.gravacao() === 'salvando') return 'Salvando a lista…';
     if (this.gravacao() === 'enviando') return 'Enviando convites. Aguarde a confirmação…';
+    if (this.gravacao() === 'administrando') return 'Aguardando confirmação da operação…';
     return this.aviso();
   });
   protected readonly emPreparacao = computed(
@@ -91,16 +116,21 @@ export class DistribuicaoPage implements OnInit {
         startWith(null),
         map(() => ({
           coletaId: this.rota.snapshot.paramMap.get('coletaId') ?? '',
-          credencial: this.rota.snapshot.fragment ?? '',
+          credencial: this.porSessao ? '' : (this.rota.snapshot.fragment ?? ''),
         })),
         distinctUntilChanged((a, b) => a.coletaId === b.coletaId && a.credencial === b.credencial),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((acesso) => {
+      .subscribe(({ coletaId, credencial }) => {
         this.mudouAcesso.next();
-        this.acesso = uuid.test(acesso.coletaId) && acesso.credencial.trim() ? acesso : null;
-        this.distribuicao.set(null);
-        this.rascunho.set([]);
+        this.acesso = !uuid.test(coletaId)
+          ? null
+          : this.porSessao
+            ? { tipo: 'sessao', coletaId }
+            : credencial.trim()
+              ? { tipo: 'link', coletaId, credencial }
+              : null;
+        this.limparDados();
         this.consultarEstado(false);
       });
   }
@@ -111,13 +141,18 @@ export class DistribuicaoPage implements OnInit {
   }
 
   protected atualizarSituacao(): void {
-    if (this.estado() === 'pronta' && this.distribuicao()?.situacao === 'EM_ENVIO') {
+    if (
+      this.estado() === 'pronta' &&
+      !this.gravacao() &&
+      this.distribuicao()?.situacao === 'EM_ENVIO'
+    ) {
       this.consultarEstado(true);
     }
   }
 
-  private consultarEstado(reconciliar: boolean): void {
+  private consultarEstado(reconciliar: boolean, confirmacao = ''): void {
     this.limparRetorno();
+    this.erroAdmin.set(null);
     this.gravacao.set(null);
     if (!this.acesso) {
       this.marcarIndisponivel();
@@ -126,9 +161,13 @@ export class DistribuicaoPage implements OnInit {
     const preservarEdicao = reconciliar && this.emPreparacao() && this.alterada();
     this.estado.set(reconciliar ? 'reconciliando' : 'carregando');
     this.noAcessoAtual(this.api.consultar(this.acesso)).subscribe({
-      next: (distribuicao) => this.aplicarDistribuicao(distribuicao, preservarEdicao, reconciliar),
+      next: (distribuicao) => {
+        this.aplicarDistribuicao(distribuicao, preservarEdicao, reconciliar);
+        if (confirmacao) this.aviso.set(confirmacao);
+      },
       error: (erro: unknown) => {
-        if (erro instanceof HttpErrorResponse && [400, 404].includes(erro.status)) {
+        if (this.tratarAcessoRecusado(erro)) return;
+        if (erro instanceof HttpErrorResponse && erro.status === 400) {
           this.marcarIndisponivel();
         } else {
           this.estado.set(reconciliar ? 'incerta' : 'erro');
@@ -143,6 +182,13 @@ export class DistribuicaoPage implements OnInit {
     anunciarPreparo: boolean,
   ): void {
     this.distribuicao.set(distribuicao);
+    const participacao = distribuicao.participacao;
+    if (participacao) {
+      this.prazo.set(participacao.prazo ?? '');
+      this.modalidade.set(participacao.modalidade);
+      this.confirmarEncerramento.set(false);
+      if (participacao.estado !== 'EM_PREPARACAO') this.consultarAcessos();
+    }
     if (distribuicao.situacao === 'EM_PREPARACAO') {
       if (!preservarEdicao) {
         this.rascunho.set(distribuicao.destinatarios.map(({ email }) => this.novoItem(email)));
@@ -199,6 +245,10 @@ export class DistribuicaoPage implements OnInit {
     this.noAcessoAtual(this.api.salvar(acesso, emails)).subscribe({
       next: () => {
         this.gravacao.set(null);
+        if (acesso.tipo === 'sessao') {
+          this.consultarEstado(false, 'Lista salva. Nenhum convite foi enviado.');
+          return;
+        }
         this.distribuicao.set({
           situacao: 'EM_PREPARACAO',
           destinatarios: emails.map((email) => ({ email, situacaoEnvio: 'PENDENTE' })),
@@ -241,8 +291,9 @@ export class DistribuicaoPage implements OnInit {
 
   private tratarFalhaDeGravacao(erro: unknown, total: number, mensagemPadrao: string): void {
     this.gravacao.set(null);
-    if (erro instanceof HttpErrorResponse && erro.status === 404) {
-      this.marcarIndisponivel();
+    if (this.tratarAcessoRecusado(erro)) return;
+    if (this.porSessao && erro instanceof HttpErrorResponse && erro.status === 403) {
+      this.erro.set('A operação foi recusada. Nenhuma alteração foi confirmada.');
     } else if (erro instanceof HttpErrorResponse && erro.status === 400) {
       const pendencias = lerPendencias(erro.error, total);
       this.errosCampos.set(pendencias.campos);
@@ -253,9 +304,166 @@ export class DistribuicaoPage implements OnInit {
     }
   }
 
-  private marcarIndisponivel(): void {
+  protected definirModalidade(valor: string): void {
+    if (valor === 'ANONIMA' || valor === 'IDENTIFICADA') this.modalidade.set(valor);
+  }
+
+  protected salvarPrazo(): void {
+    const acesso = this.administracaoAtual();
+    if (!acesso || !this.podeEditar()) return;
+    this.gravarAdmin(
+      this.api.salvarPrazo(acesso, this.prazo().trim() || null),
+      'Prazo salvo.',
+      'prazo',
+    );
+  }
+
+  protected salvarModalidade(): void {
+    const acesso = this.administracaoAtual();
+    if (!acesso || !this.podeEditar()) return;
+    this.gravarAdmin(
+      this.api.salvarModalidade(acesso, this.modalidade()),
+      'Modalidade salva.',
+      'modalidade',
+    );
+  }
+
+  protected encerrar(): void {
+    const acesso = this.administracaoAtual();
+    if (
+      !acesso ||
+      this.distribuicao()?.participacao?.estado !== 'ABERTA' ||
+      !this.confirmarEncerramento()
+    )
+      return;
+    this.gravarAdmin(this.api.encerrar(acesso), 'Encerramento confirmado.');
+  }
+
+  protected consultarAcessos(): void {
+    const acesso = this.acesso;
+    if (acesso?.tipo !== 'sessao') return;
+    this.novaConsultaAcessos.next();
+    this.acessos.set(null);
+    this.estadoAcessos.set('carregando');
+    this.noAcessoAtual(
+      this.api.listarAcessos(acesso).pipe(takeUntil(this.novaConsultaAcessos)),
+    ).subscribe({
+      next: (acessos) => {
+        this.acessos.set(acessos);
+        this.estadoAcessos.set('pronto');
+      },
+      error: (erro: unknown) => {
+        if (!this.tratarAcessoRecusado(erro)) this.estadoAcessos.set('erro');
+      },
+    });
+  }
+
+  protected conceder(): void {
+    const acesso = this.administracaoAtual();
+    const email = this.emailConsulta().trim();
+    const estado = this.distribuicao()?.participacao?.estado;
+    if (
+      !acesso ||
+      this.estadoAcessos() !== 'pronto' ||
+      !email ||
+      (estado !== 'ABERTA' && estado !== 'ENCERRADA')
+    )
+      return;
+    this.gravarAdmin(
+      this.api.conceder(acesso, email),
+      (situacao) => {
+        this.emailConsulta.set('');
+        return `Envio do acesso: ${rotulosEnvio[situacao]}. A aceitação não confirma entrega.`;
+      },
+      'email',
+      true,
+    );
+  }
+
+  protected revogar(acessoId: string): void {
+    const acesso = this.administracaoAtual();
+    if (!acesso || !this.acessos()?.some((item) => item.acessoId === acessoId)) return;
+    this.gravarAdmin(this.api.revogar(acesso, acessoId), 'Acesso revogado.', undefined, true);
+  }
+
+  private administracaoAtual(): AcessoAdministracao | null {
+    return this.acesso?.tipo === 'sessao' && this.estado() === 'pronta' && !this.gravacao()
+      ? this.acesso
+      : null;
+  }
+
+  private gravarAdmin<T>(
+    operacao: Observable<T>,
+    sucesso: string | ((resultado: T) => string),
+    campo?: CampoAdmin,
+    apenasAcessos = false,
+  ): void {
+    this.limparRetorno();
+    this.erroAdmin.set(null);
+    this.gravacao.set('administrando');
+    this.noAcessoAtual(operacao).subscribe({
+      next: (resultado) => {
+        this.gravacao.set(null);
+        const mensagem = typeof sucesso === 'function' ? sucesso(resultado) : sucesso;
+        if (apenasAcessos) {
+          this.aviso.set(mensagem);
+          this.consultarAcessos();
+        } else {
+          this.consultarEstado(true, mensagem);
+        }
+      },
+      error: (erro: unknown) => {
+        this.gravacao.set(null);
+        if (this.tratarAcessoRecusado(erro)) return;
+        if (erro instanceof HttpErrorResponse && erro.status === 400) {
+          this.erroAdmin.set({
+            mensagem: 'Revise o valor informado. A alteração não foi aceita.',
+            campo,
+          });
+        } else if (erro instanceof HttpErrorResponse && erro.status === 403) {
+          this.erroAdmin.set({
+            mensagem: 'A operação foi recusada. Nenhuma alteração foi confirmada.',
+          });
+        } else {
+          this.consultarEstado(
+            true,
+            'Operação não confirmada. Confira o estado atualizado antes de agir.',
+          );
+        }
+      },
+    });
+  }
+
+  private tratarAcessoRecusado(erro: unknown): boolean {
+    if (!(erro instanceof HttpErrorResponse)) return false;
+    if (this.porSessao && erro.status === 401) {
+      this.mudouAcesso.next();
+      this.limparDados();
+      this.estado.set('sem-sessao');
+    } else if (erro.status === 404) {
+      this.marcarIndisponivel();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  private limparDados(): void {
+    this.limparRetorno();
     this.distribuicao.set(null);
     this.rascunho.set([]);
+    this.acessos.set(null);
+    this.prazo.set('');
+    this.emailConsulta.set('');
+    this.modalidade.set('ANONIMA');
+    this.confirmarEncerramento.set(false);
+    this.erroAdmin.set(null);
+    this.gravacao.set(null);
+  }
+
+  private marcarIndisponivel(): void {
+    this.mudouAcesso.next();
+    this.limparDados();
     this.estado.set('indisponivel');
   }
 
