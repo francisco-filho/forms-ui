@@ -2,10 +2,12 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ConfigService } from './config.service';
+import { EstadoParticipacao } from './estado-participacao';
 
 export interface ColetaDaConta {
   coletaId: string;
   finalidade: string;
+  estadoParticipacao: EstadoParticipacao;
 }
 
 export interface ConviteRecebido {

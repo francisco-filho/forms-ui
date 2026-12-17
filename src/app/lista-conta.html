@@ -26,12 +26,23 @@
       }
       @case ('pronta') {
         @if (atual.itens.length) {
-          <ul class="grid gap-3">
+          <ul class="mt-4 grid gap-3" role="list">
             @for (item of atual.itens; track item.id) {
-              <li>
-                <a class="secondary-button" [routerLink]="item.rota"
-                  >{{ acao }}: {{ item.finalidade }}</a
-                >
+              <li [class.form-panel]="item.estado">
+                @if (item.estado) {
+                  <h2 class="question-label wrap-anywhere">{{ item.finalidade }}</h2>
+                  <p>{{ item.estado }}</p>
+                }
+                <div class="flex flex-wrap gap-x-3">
+                  <a class="secondary-button" [routerLink]="item.rota"
+                    >{{ acao }}: {{ item.finalidade }}</a
+                  >
+                  @if (item.rotaConfiguracao; as rota) {
+                    <a class="secondary-button" [routerLink]="rota"
+                      >Consultar configuração: {{ item.finalidade }}</a
+                    >
+                  }
+                </div>
               </li>
             }
           </ul>
