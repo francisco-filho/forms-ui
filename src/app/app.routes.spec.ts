@@ -490,6 +490,143 @@ describe('Collection routes', () => {
     }
   });
 
+  it('removes protected detail on 401 and checks the session before reloading only the list after sign-in', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'forms-api-base-url';
+    meta.content = 'https://api.example.test';
+    document.head.prepend(meta);
+    const outraAba = new BroadcastChannel('forms-sessao');
+    try {
+      const fixture = await abrirPagina(`${rotaConfiguracao}#credencial-de-link`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      const router = TestBed.inject(Router);
+      const consulta = http.expectOne({ method: 'GET', url: apiConfiguracao });
+      expect(consulta.request.headers.has('Authorization')).toBe(false);
+      consulta.flush(configuracaoPreparada);
+      await fixture.whenStable();
+      expect(pagina.textContent).toContain(finalidade);
+
+      outraAba.postMessage('sessao-alterada');
+      http
+        .expectOne(apiConfiguracao)
+        .flush({ mensagem: 'Diagnóstico da API' }, { status: 401, statusText: 'Unauthorized' });
+      await fixture.whenStable();
+      const entrada = [...pagina.querySelectorAll('a')].find(
+        (link) => link.textContent.trim() === 'Entrar com Google',
+      );
+      expect(entrada?.getAttribute('href')).toBe('/entrar?destino=minhas-coletas');
+      expect(window.location.pathname).toBe(rotaConfiguracao);
+      expect(pagina.textContent).not.toContain(finalidade);
+      expect(pagina.textContent).not.toContain(configuracaoPreparada.destinatarios[0]);
+      expect(pagina.textContent).not.toContain('Diagnóstico da API');
+      http.expectNone(() => true);
+
+      await router.navigateByUrl('/minhas-coletas?entrada=nao-concluida');
+      http.expectOne(rotaSessao).flush({ autenticada: false });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain('entrada');
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(
+        '/entrar?destino=minhas-coletas',
+      );
+      http.expectNone(() => true);
+
+      await router.navigateByUrl('/minhas-coletas');
+      http.expectNone('/api/coletas');
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http
+        .expectOne('/api/coletas')
+        .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'ABERTA' }]);
+      await fixture.whenStable();
+      expect(window.location.pathname).toBe('/minhas-coletas');
+      expect(pagina.querySelector('h1')?.textContent).toBe('Minhas Coletas');
+      expect(pagina.querySelector('li')?.textContent).toContain(finalidade);
+      http.expectNone(() => true);
+    } finally {
+      outraAba.close();
+      meta.remove();
+    }
+  });
+
+  it.each([
+    { status: 404, statusText: 'Not Found', id: 'coleta-teste' },
+    { status: 400, statusText: 'Bad Request', id: 'id-malformado' },
+  ])('reports generic detail unavailability on $status', async ({ status, statusText, id }) => {
+    const fixture = await abrirPagina(`/minhas-coletas/${id}/configuracao`);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http
+      .expectOne(`/api/coletas/${id}/configuracao`)
+      .flush({ mensagem: id }, { status, statusText });
+    await fixture.whenStable();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toBe(
+      'Esta configuração está indisponível.',
+    );
+    expect(pagina.textContent).not.toContain(id);
+    expect(pagina.querySelector('h2, button')).toBeNull();
+    expect(new URL(pagina.querySelector<HTMLAnchorElement>('a')?.href ?? '').pathname).toBe(
+      '/minhas-coletas',
+    );
+    http.expectNone(() => true);
+  });
+
+  it.each([0, 500, 503])('allows retry after a detail read failure (%s)', async (status) => {
+    const fixture = await abrirPagina(rotaConfiguracao);
+    const pagina: HTMLElement = fixture.nativeElement;
+    const consulta = http.expectOne(apiConfiguracao);
+    if (status === 0) consulta.error(new ProgressEvent('error'));
+    else consulta.flush({ mensagem: 'Diagnóstico da API' }, { status, statusText: 'Falha' });
+    await fixture.whenStable();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toBe(
+      'Não foi possível carregar a configuração.',
+    );
+    expect(pagina.textContent).not.toContain('Diagnóstico da API');
+    expect(pagina.textContent).not.toContain('Nenhum destinatário cadastrado.');
+    expect(pagina.querySelector('h2')).toBeNull();
+
+    const botao = pagina.querySelector('button');
+    expect(botao?.textContent.trim()).toBe('Tentar novamente');
+    botao?.click();
+    await fixture.whenStable();
+    expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+    expect(pagina.querySelector('[role="alert"]')).toBeNull();
+    http.expectOne(apiConfiguracao).flush(configuracaoPreparada);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain(finalidade);
+    expect(pagina.querySelector('button')).toBeNull();
+  });
+
+  it('returns to a fresh list without exposing configuration or results when the collection has closed', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http
+      .expectOne('/api/coletas')
+      .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'ABERTA' }]);
+    await fixture.whenStable();
+    pagina.querySelector<HTMLAnchorElement>('a[href$="/configuracao"]')?.click();
+    await fixture.whenStable();
+    http
+      .expectOne(apiConfiguracao)
+      .flush({ mensagem: 'Diagnóstico da API' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+      'não está mais disponível no estado atual da Coleta',
+    );
+    expect(pagina.textContent).not.toContain(finalidade);
+    expect(pagina.querySelectorAll('a')).toHaveLength(1);
+    http.expectNone(() => true);
+
+    pagina.querySelector('a')?.click();
+    await fixture.whenStable();
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http
+      .expectOne('/api/coletas')
+      .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'ENCERRADA' }]);
+    await fixture.whenStable();
+    expect(pagina.querySelector('li')?.textContent).toContain('Encerrada');
+    expect(pagina.querySelector('li a')?.textContent.trim()).toBe(`Administrar: ${finalidade}`);
+    expect(pagina.querySelectorAll('li a')).toHaveLength(1);
+  });
+
   const retornos: { destino: DestinoEntrada; rota: string; api?: string }[] = [
     { destino: 'nova-coleta', rota: rotaNovaColeta },
     { destino: 'minhas-coletas', rota: '/minhas-coletas', api: '/api/coletas' },

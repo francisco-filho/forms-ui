@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,8 +27,10 @@ import { rotulosParticipacao } from './estado-participacao';
 import { ConfiguracaoColeta, ListaContaService } from './lista-conta.service';
 import { SessaoService } from './sessao.service';
 
+type FalhaConsulta = 'sem-sessao' | 'indisponivel' | 'estado-incompativel' | 'erro';
+
 type EstadoPagina =
-  | { tipo: 'carregando' | 'erro' }
+  | { tipo: 'carregando' | FalhaConsulta }
   | { tipo: 'pronta'; configuracao: ConfiguracaoColeta; prazoFormatado: string | null };
 
 const CARREGANDO: EstadoPagina = { tipo: 'carregando' };
@@ -49,6 +52,21 @@ const rotulosModalidade: Record<ConfiguracaoColeta['modalidade'], string> = {
   ANONIMA: 'Anônima',
   IDENTIFICADA: 'Identificada',
 };
+
+function classificarFalha(erro: unknown): FalhaConsulta {
+  if (!(erro instanceof HttpErrorResponse)) return 'erro';
+  switch (erro.status) {
+    case 401:
+      return 'sem-sessao';
+    case 400:
+    case 404:
+      return 'indisponivel';
+    case 409:
+      return 'estado-incompativel';
+    default:
+      return 'erro';
+  }
+}
 
 function formatarPrazo(prazo: string | null): string | null {
   if (!prazo) return null;
@@ -72,6 +90,7 @@ export class ConfiguracaoColetaPage {
   private readonly titulo = viewChild.required<ElementRef<HTMLHeadingElement>>('titulo');
   private readonly tentativa = new Subject<void>();
 
+  protected readonly entradaUrl = this.sessao.entradaPara('minhas-coletas');
   protected readonly rotulosTiposCampo = rotulosTiposCampo;
   protected readonly rotulosParticipacao = rotulosParticipacao;
   protected readonly rotulosModalidade = rotulosModalidade;
@@ -96,7 +115,7 @@ export class ConfiguracaoColetaPage {
             configuracao,
             prazoFormatado: formatarPrazo(configuracao.prazoParticipacao),
           })),
-          catchError(() => of<EstadoPagina>({ tipo: 'erro' })),
+          catchError((erro: unknown) => of<EstadoPagina>({ tipo: classificarFalha(erro) })),
           startWith(CARREGANDO),
         ),
       ),

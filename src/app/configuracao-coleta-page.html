@@ -15,6 +15,16 @@
     @case ('carregando') {
       <p role="status">Carregando a configuração…</p>
     }
+    @case ('sem-sessao') {
+      <p role="alert">Entre com Google para consultar esta configuração.</p>
+      <a class="secondary-button inline-block" [href]="entradaUrl">Entrar com Google</a>
+    }
+    @case ('indisponivel') {
+      <p role="alert">Esta configuração está indisponível.</p>
+    }
+    @case ('estado-incompativel') {
+      <p role="alert">A configuração não está mais disponível no estado atual da Coleta.</p>
+    }
     @case ('erro') {
       <p role="alert">Não foi possível carregar a configuração.</p>
       <button class="secondary-button" type="button" (click)="consultarNovamente()">
