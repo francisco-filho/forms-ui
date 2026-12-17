@@ -14,8 +14,21 @@
     @case ('carregando') {
       <p role="status">Carregando os resultados…</p>
     }
+    @case ('sem-sessao') {
+      <p role="alert">Entre com Google para consultar estes resultados.</p>
+      <a class="secondary-button inline-block" [href]="entradaUrl">Entrar com Google</a>
+    }
+    @case ('indisponivel') {
+      <p role="alert">Estes resultados estão indisponíveis.</p>
+    }
+    @case ('estado-incompativel') {
+      <p role="alert">Os resultados não estão disponíveis no estado atual da Coleta.</p>
+    }
     @case ('erro') {
       <p role="alert">Não foi possível carregar os resultados.</p>
+      <button class="secondary-button" type="button" (click)="consultarNovamente()">
+        Tentar novamente
+      </button>
     }
     @case ('pronta') {
       @let conteudo = atual.conteudo;

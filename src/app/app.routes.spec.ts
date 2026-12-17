@@ -396,8 +396,18 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     expect(anterior.cancelled).toBe(true);
     expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
-    const atual = http.expectOne('/api/coletas/outra/resultados-encerrados');
+    http.expectOne('/api/coletas/outra/resultados-encerrados').flush({
+      modalidade: 'ANONIMA',
+      perguntas: [{ ...perguntaProtegida, rotulo: 'Pergunta da outra Coleta' }],
+    });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Pergunta da outra Coleta');
 
+    await router.navigateByUrl(rotaResultados);
+    await fixture.whenStable();
+    expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+    expect(pagina.textContent).not.toContain('Pergunta da outra Coleta');
+    const atual = http.expectOne(apiResultados);
     const voltar = pagina.querySelector('a');
     expect(voltar?.pathname).toBe('/minhas-coletas');
     voltar?.click();
@@ -543,6 +553,154 @@ describe('Collection routes', () => {
       expect(pagina.textContent).not.toContain('Nenhuma resposta recebida');
     },
   );
+
+  it('offers account sign-in on a direct 401 without redirecting or using link credentials', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'forms-api-base-url';
+    meta.content = 'https://api.example.test';
+    document.head.prepend(meta);
+    try {
+      const fixture = await abrirPagina(`${rotaResultados}#credencial-de-link`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      const consulta = http.expectOne({ method: 'GET', url: apiResultados });
+      expect(consulta.request.headers.has('Authorization')).toBe(false);
+      consulta.flush(resultadosIdentificados, { status: 401, statusText: 'Unauthorized' });
+      await fixture.whenStable();
+
+      const entrada = [...pagina.querySelectorAll('a')].find(
+        (link) => link.textContent.trim() === 'Entrar com Google',
+      );
+      expect(entrada?.getAttribute('href')).toBe('/entrar?destino=minhas-coletas');
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain('Entre com Google');
+      expect(window.location.pathname).toBe(rotaResultados);
+      expect(pagina.querySelector('h2, button')).toBeNull();
+      expect(pagina.textContent).not.toContain('convite@example.test');
+      http.expectNone(() => true);
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it('clears displayed results and cancels pending reads when the account session changes', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(apiResultados).flush(resultadosIdentificados);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('convite@example.test');
+
+    const outraAba = new BroadcastChannel('forms-sessao');
+    try {
+      outraAba.postMessage('sessao-alterada');
+      const anterior = http.expectOne(apiResultados);
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+      expect(pagina.querySelector('h2')).toBeNull();
+      expect(pagina.textContent).not.toContain('convite@example.test');
+
+      outraAba.postMessage('sessao-alterada');
+      expect(anterior.cancelled).toBe(true);
+      http.expectOne(apiResultados).flush({}, { status: 401, statusText: 'Unauthorized' });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain('Entre com Google');
+      expect(pagina.textContent).not.toContain('convite@example.test');
+    } finally {
+      outraAba.close();
+    }
+  });
+
+  it.each([
+    { status: 400, id: 'id-malformado' },
+    { status: 404, id: 'coleta-teste' },
+  ])('shows the same generic results unavailability on $status', async ({ status, id }) => {
+    const fixture = await abrirPagina(`/minhas-coletas/${id}/resultados`);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http
+      .expectOne(`/api/coletas/${id}/resultados-encerrados`)
+      .flush({ mensagem: `Diagnóstico da API: ${id}` }, { status, statusText: 'Falha' });
+    await fixture.whenStable();
+
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toBe(
+      'Estes resultados estão indisponíveis.',
+    );
+    expect(pagina.textContent).not.toContain(id);
+    expect(pagina.querySelector('h2, button')).toBeNull();
+    expect(pagina.querySelector('a')?.pathname).toBe('/minhas-coletas');
+    http.expectNone(() => true);
+  });
+
+  it.each([0, 500, 503])(
+    'distinguishes a results failure from an empty result and retries (%s)',
+    async (status) => {
+      const fixture = await abrirPagina(rotaResultados);
+      const pagina: HTMLElement = fixture.nativeElement;
+      const consulta = http.expectOne(apiResultados);
+      if (status === 0) consulta.error(new ProgressEvent('error'));
+      else consulta.flush({ mensagem: 'Diagnóstico da API' }, { status, statusText: 'Falha' });
+      await fixture.whenStable();
+
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toBe(
+        'Não foi possível carregar os resultados.',
+      );
+      expect(pagina.textContent).not.toMatch(
+        /Diagnóstico da API|Nenhuma resposta|Nenhuma distribuição/,
+      );
+      expect(pagina.querySelector('h2')).toBeNull();
+      http.expectNone(() => true);
+
+      const botao = pagina.querySelector('button');
+      expect(botao?.textContent.trim()).toBe('Tentar novamente');
+      botao?.click();
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+      expect(pagina.querySelector('[role="alert"]')).toBeNull();
+      http.expectOne(apiResultados).flush(resultadosIdentificados);
+      await fixture.whenStable();
+      expect(pagina.textContent).toContain('convite@example.test');
+      expect(pagina.querySelector('button, [role="alert"]')).toBeNull();
+      http.expectNone(() => true);
+    },
+  );
+
+  it('keeps a results conflict on the same page and refreshes the list on return', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http
+      .expectOne('/api/coletas')
+      .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'ENCERRADA' }]);
+    await fixture.whenStable();
+    pagina.querySelector<HTMLAnchorElement>('li a[href$="/resultados"]')?.click();
+    await fixture.whenStable();
+    http
+      .expectOne(apiResultados)
+      .flush(resultadosIdentificados, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+
+    expect(window.location.pathname).toBe(rotaResultados);
+    expect(pagina.querySelector('[role="alert"]')?.textContent).toContain('estado atual da Coleta');
+    expect(pagina.querySelector('h2, button')).toBeNull();
+    expect(pagina.textContent).not.toContain('convite@example.test');
+    http.expectNone(() => true);
+
+    pagina.querySelector('a')?.click();
+    await fixture.whenStable();
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http
+      .expectOne('/api/coletas')
+      .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'ABERTA' }]);
+    await fixture.whenStable();
+    expect(pagina.querySelector('li p')?.textContent).toBe('Aberta');
+    const configuracao = pagina.querySelector<HTMLAnchorElement>('li a[href$="/configuracao"]');
+    expect(configuracao?.pathname).toBe(rotaConfiguracao);
+    configuracao?.click();
+    await fixture.whenStable();
+    http
+      .expectOne(apiConfiguracao)
+      .flush({ ...configuracaoPreparada, estadoParticipacao: 'ABERTA' });
+    await fixture.whenStable();
+    expect(pagina.querySelector('h1')?.textContent).toBe('Configuração da Coleta');
+    http.expectNone(() => true);
+  });
 
   it('reloads the list after visiting administration and uses the updated state from the API', async () => {
     const id = '79d35a12-018f-4c75-97de-8501d75b1983';
