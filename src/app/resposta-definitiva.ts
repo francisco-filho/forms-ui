@@ -1,12 +1,18 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
-import { Campo, FormularioPublicado, FormularioService, ValorResposta } from './formulario.service';
+import { catchError, forkJoin, map, Observable, of, startWith, switchMap, throwError } from 'rxjs';
+import {
+  AcessoConvite,
+  Campo,
+  FormularioPublicado,
+  FormularioService,
+  ValorResposta,
+} from './formulario.service';
 
 interface Consulta {
-  coletaId: string;
+  acesso: AcessoConvite;
   formulario: FormularioPublicado;
-  credencial: string;
 }
 
 interface RespostaExibida {
@@ -23,27 +29,37 @@ type Estado =
 @Component({
   selector: 'app-resposta-definitiva',
   templateUrl: './resposta-definitiva.html',
-  styles: `.resposta-textual { white-space: pre-wrap; overflow-wrap: anywhere; }`,
+  styles: `
+    .resposta-textual {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  `,
 })
 export class RespostaDefinitivaView {
-  readonly coletaId = input.required<string>();
+  readonly acesso = input.required<AcessoConvite>();
   readonly formulario = input.required<FormularioPublicado>();
-  readonly credencial = input.required<string>();
+  readonly acessoRecusado = output<{
+    acesso: AcessoConvite;
+    formularioId: string;
+    erro: HttpErrorResponse;
+  }>();
 
   private readonly api = inject(FormularioService);
   private readonly tentativa = signal(0);
   private readonly consulta = computed(() => ({
-    coletaId: this.coletaId(),
+    acesso: this.acesso(),
     formulario: this.formulario(),
-    credencial: this.credencial(),
     tentativa: this.tentativa(),
   }));
   private readonly resultado = toSignal(
     toObservable(this.consulta).pipe(
-      switchMap((consulta) => this.carregar(consulta).pipe(
-        startWith<Estado>({ tipo: 'carregando' }),
-        map((estado) => ({ consulta, estado })),
-      )),
+      switchMap((consulta) =>
+        this.carregar(consulta).pipe(
+          startWith<Estado>({ tipo: 'carregando' }),
+          map((estado) => ({ consulta, estado })),
+        ),
+      ),
     ),
   );
   protected readonly estado = computed<Estado>(() => {
@@ -56,27 +72,42 @@ export class RespostaDefinitivaView {
   }
 
   private carregar(consulta: Consulta): Observable<Estado> {
-    const { coletaId, formulario, credencial } = consulta;
-    return this.api.consultarResposta(coletaId, formulario.formularioId, credencial).pipe(
+    const { acesso, formulario } = consulta;
+    return this.api.consultarResposta(acesso, formulario.formularioId).pipe(
       switchMap(({ versaoId, respostas }) => {
         if (versaoId !== formulario.versaoId) return of<Estado>({ tipo: 'erro' });
         const porCampo = new Map(respostas.map((resposta) => [resposta.campoId, resposta]));
-        const consultas = formulario.campos.map((campo) => this.formatarCampo(consulta, campo, porCampo.get(campo.id)));
+        const consultas = formulario.campos.map((campo) =>
+          this.formatarCampo(consulta, campo, porCampo.get(campo.id)),
+        );
         return (consultas.length ? forkJoin(consultas) : of([])).pipe(
-          map((campos): Estado => ({ tipo: 'pronto', campos, erroOpcoes: campos.some((item) => item.erroOpcoes) })),
+          map((campos): Estado => ({
+            tipo: 'pronto',
+            campos,
+            erroOpcoes: campos.some((item) => item.erroOpcoes),
+          })),
         );
       }),
-      catchError(() => of<Estado>({ tipo: 'erro' })),
+      catchError((erro: unknown) => {
+        if (recusaDeAcesso(erro, acesso))
+          this.acessoRecusado.emit({ acesso, formularioId: formulario.formularioId, erro });
+        return of<Estado>({ tipo: 'erro' });
+      }),
     );
   }
 
-  private formatarCampo(consulta: Consulta, campo: Campo, resposta?: ValorResposta): Observable<RespostaExibida> {
+  private formatarCampo(
+    consulta: Consulta,
+    campo: Campo,
+    resposta?: ValorResposta,
+  ): Observable<RespostaExibida> {
     const ids = resposta?.opcaoIds;
     if (!ids?.length) return of({ campo, texto: resposta?.valor });
-    const { coletaId, formulario, credencial } = consulta;
-    const opcoes$ = campo.disponibilizacao === 'SOB_DEMANDA'
-      ? this.api.opcoes(coletaId, formulario.formularioId, campo.id, credencial)
-      : of(campo.opcoes ?? []);
+    const { acesso, formulario } = consulta;
+    const opcoes$ =
+      campo.disponibilizacao === 'SOB_DEMANDA'
+        ? this.api.opcoes(acesso, formulario.formularioId, campo.id)
+        : of(campo.opcoes ?? []);
 
     return opcoes$.pipe(
       map((opcoes) => {
@@ -87,7 +118,17 @@ export class RespostaDefinitivaView {
           erroOpcoes: ids.some((id) => !rotulos.has(id)),
         };
       }),
-      catchError(() => of({ campo, erroOpcoes: true })),
+      catchError((erro: unknown) =>
+        recusaDeAcesso(erro, acesso) ? throwError(() => erro) : of({ campo, erroOpcoes: true }),
+      ),
     );
   }
+}
+
+function recusaDeAcesso(erro: unknown, acesso: AcessoConvite): erro is HttpErrorResponse {
+  return (
+    acesso.tipo === 'sessao' &&
+    erro instanceof HttpErrorResponse &&
+    (erro.status === 401 || erro.status === 404)
+  );
 }

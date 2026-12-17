@@ -1,15 +1,78 @@
 import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AppShell } from './app-shell';
 import { routes } from './app.routes';
 import { DefinicaoConvite } from './formulario.service';
+import { DestinoEntrada, SessaoService } from './sessao.service';
 
 const rotaNovaColeta = '/coletas/nova';
 const rotaSessao = '/api/sessao';
 const finalidade = 'Entender as necessidades da equipe';
+const formulariosRecebidos = '/api/convites-recebidos/convite-teste/formularios';
+const formularioRecebido = `${formulariosRecebidos}/form-teste`;
+const definicaoRecebida: DefinicaoConvite = {
+  coletaId: 'coleta-teste',
+  finalidade,
+  estadoParticipacao: 'ABERTA',
+  modalidade: 'ANONIMA',
+  participacaoCompleta: false,
+  prazoParticipacao: null,
+  formularios: [
+    {
+      formularioId: 'form-teste',
+      versaoId: 'versao-teste',
+      formularioConcluido: false,
+      campos: [
+        {
+          id: 'campo-texto',
+          tipo: 'TEXTO_CURTO',
+          rotulo: 'Sua sugestão',
+          obrigatorio: true,
+          ordem: 1,
+        },
+        {
+          id: 'campo-opcoes',
+          tipo: 'SELECAO_UNICA',
+          rotulo: 'Departamento',
+          obrigatorio: false,
+          ordem: 2,
+          apresentacao: 'COMBOBOX',
+          disponibilizacao: 'SOB_DEMANDA',
+        },
+      ],
+    },
+  ],
+};
+const rascunhoRecebido = {
+  versaoId: 'versao-teste',
+  respostas: [{ campoId: 'campo-texto', valor: 'Rascunho compartilhado' }],
+  editavel: true,
+};
+
+class CanalTeste extends EventTarget {
+  private static readonly canais = new Set<CanalTeste>();
+
+  constructor(readonly name: string) {
+    super();
+    CanalTeste.canais.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    for (const canal of CanalTeste.canais) {
+      if (canal !== this && canal.name === this.name) {
+        canal.dispatchEvent(new MessageEvent('message', { data }));
+      }
+    }
+  }
+
+  close(): void {
+    CanalTeste.canais.delete(this);
+  }
+}
 
 function obterFinalidade(pagina: HTMLElement): HTMLTextAreaElement {
   const campo = pagina.querySelector('textarea');
@@ -28,6 +91,8 @@ describe('Collection routes', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
+    vi.stubGlobal('BroadcastChannel', CanalTeste);
+    window.sessionStorage.removeItem('forms:tentativa-entrada');
     urlAnterior = window.location.href;
     tituloAnterior = document.title;
     TestBed.configureTestingModule({
@@ -45,6 +110,8 @@ describe('Collection routes', () => {
   afterEach(() => {
     window.history.replaceState(null, '', urlAnterior);
     document.title = tituloAnterior;
+    vi.unstubAllGlobals();
+    window.sessionStorage.removeItem('forms:tentativa-entrada');
     http.verify();
   });
 
@@ -57,7 +124,7 @@ describe('Collection routes', () => {
     return fixture;
   }
 
-  it('opens the homepage with only the two public entry links and makes no API calls', async () => {
+  it('opens the homepage with the collection, account and option catalog links without API calls', async () => {
     const fixture = await abrirPagina('/');
     const pagina: HTMLElement = fixture.nativeElement;
     const links = [...pagina.querySelectorAll('a')].map((link) => [
@@ -68,10 +135,230 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('h1')?.textContent).toBe('Forms');
     expect(links).toEqual([
       ['Criar Coleta', new URL(rotaNovaColeta, window.location.origin).href],
+      ['Minhas Coletas', new URL('/minhas-coletas', window.location.origin).href],
+      ['Convites recebidos', new URL('/convites-recebidos', window.location.origin).href],
       ['Tipos de Opções', new URL('/tipos-de-opcoes', window.location.origin).href],
     ]);
     expect(pagina.textContent).not.toContain('Este convite não está disponível');
     http.expectNone(() => true);
+  });
+
+  const listas = [
+    {
+      destino: 'minhas-coletas',
+      api: '/api/coletas',
+      titulo: 'Minhas Coletas',
+      item: { coletaId: 'coleta-teste', finalidade },
+      acao: `Administrar: ${finalidade}`,
+      detalhe: '/minhas-coletas/coleta-teste/administracao',
+      vazio: 'Nenhuma Coleta encontrada.',
+    },
+    {
+      destino: 'convites-recebidos',
+      api: '/api/convites-recebidos',
+      titulo: 'Convites recebidos',
+      item: { conviteId: 'convite-teste', finalidade },
+      acao: `Abrir Formulários: ${finalidade}`,
+      detalhe: '/convites-recebidos/convite-teste',
+      vazio: 'Nenhum convite disponível para esta sessão.',
+    },
+  ];
+
+  describe.each(listas)('$titulo', ({ destino, api, titulo, item, acao, detalhe, vazio }) => {
+    it('waits for the session and displays only the matching list and action', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      expect(pagina.querySelector('h1')?.textContent).toBe(titulo);
+      expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+      http.expectNone(api);
+      http.expectOne({ method: 'GET', url: rotaSessao }).flush({ autenticada: true });
+      const lista = http.expectOne({ method: 'GET', url: api });
+      expect(lista.request.headers.has('Authorization')).toBe(false);
+      lista.flush([item]);
+      await fixture.whenStable();
+      const links = pagina.querySelectorAll<HTMLAnchorElement>('li a');
+      expect(links).toHaveLength(1);
+      expect(links[0].textContent?.trim()).toBe(acao);
+      expect(links[0].href).toBe(new URL(detalhe, window.location.origin).href);
+    });
+
+    it('offers a targeted sign-in after cancellation without requesting protected data', async () => {
+      const fixture = await abrirPagina(`/${destino}?entrada=nao-concluida`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: false });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível concluir a entrada',
+      );
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(`/entrar?destino=${destino}`);
+      expect(window.location.pathname).toBe(`/${destino}`);
+      http.expectNone(api);
+    });
+
+    it('offers sign-in without a list if the session expires before the list responds', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush({}, { status: 401, statusText: 'Unauthorized' });
+      await fixture.whenStable();
+      expect(pagina.querySelector('a')?.textContent).toBe('Entrar com Google');
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(`/entrar?destino=${destino}`);
+      expect(pagina.textContent).not.toContain(vazio);
+    });
+
+    it('distinguishes a failed read from a confirmed empty list', async () => {
+      const fixture = await abrirPagina(`/${destino}`);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush({}, { status: 503, statusText: 'Unavailable' });
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível carregar',
+      );
+      expect(pagina.textContent).not.toContain(vazio);
+      pagina.querySelector('button')?.click();
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne(api).flush([]);
+      await fixture.whenStable();
+      expect(pagina.querySelector('[role="status"]')?.textContent).toBe(vazio);
+      expect(pagina.querySelector('[role="alert"]')).toBeNull();
+    });
+  });
+
+  const retornos: { destino: DestinoEntrada; rota: string; api?: string }[] = [
+    { destino: 'nova-coleta', rota: rotaNovaColeta },
+    { destino: 'minhas-coletas', rota: '/minhas-coletas', api: '/api/coletas' },
+    { destino: 'convites-recebidos', rota: '/convites-recebidos', api: '/api/convites-recebidos' },
+  ];
+
+  it.each([
+    ['/entrar', 'nova-coleta'],
+    ['/entrar?destino=minhas-coletas', 'minhas-coletas'],
+    ['/entrar?destino=convites-recebidos', 'convites-recebidos'],
+    ['/entrar?destino=https%3A%2F%2Fexterno.example.test', 'nova-coleta'],
+  ])('prepares the Google entry in the tab opening %s', async (rota, destino) => {
+    const preparar = vi
+      .spyOn(TestBed.inject(SessaoService), 'prepararEntrada')
+      .mockReturnValue('#redirecionamento');
+    try {
+      await abrirPagina(rota);
+      expect(preparar).toHaveBeenCalledExactlyOnceWith(destino);
+      expect(window.location.hash).toBe('#redirecionamento');
+      http.expectNone(() => true);
+    } finally {
+      preparar.mockRestore();
+    }
+  });
+
+  it.each(retornos)(
+    'announces a correlated Google return at $rota once',
+    async ({ destino, rota, api }) => {
+      const outraAba = new BroadcastChannel('forms-sessao');
+      const receber = vi.fn();
+      outraAba.addEventListener('message', receber);
+      try {
+        const entradaApi = TestBed.inject(SessaoService).prepararEntrada(destino);
+        expect(entradaApi).toBe(
+          destino === 'nova-coleta'
+            ? `${rotaSessao}/entrar`
+            : `${rotaSessao}/entrar?destino=${destino}`,
+        );
+        const fixture = await abrirPagina(rota);
+        const verificacao = http.expectOne(rotaSessao);
+        expect(receber).not.toHaveBeenCalled();
+        verificacao.flush({ autenticada: true });
+        if (api) http.expectOne(api).flush([]);
+        await fixture.whenStable();
+        expect(receber).toHaveBeenCalledTimes(1);
+        expect(receber.mock.calls[0][0].data).toBe('sessao-alterada');
+        const recarga = createEnvironmentInjector(
+          [SessaoService],
+          TestBed.inject(EnvironmentInjector),
+        );
+        try {
+          recarga.get(SessaoService).consultarRetorno(destino, false).subscribe();
+          http.expectOne(rotaSessao).flush({ autenticada: true });
+          expect(receber).toHaveBeenCalledTimes(1);
+        } finally {
+          recarga.destroy();
+        }
+      } finally {
+        outraAba.close();
+      }
+    },
+  );
+
+  it.each(retornos)(
+    'does not announce opening $rota with an existing session and no login attempt',
+    async ({ rota, api }) => {
+      const outraAba = new BroadcastChannel('forms-sessao');
+      const receber = vi.fn();
+      outraAba.addEventListener('message', receber);
+      try {
+        const fixture = await abrirPagina(rota);
+        http.expectOne(rotaSessao).flush({ autenticada: true });
+        if (api) http.expectOne(api).flush([]);
+        await fixture.whenStable();
+        expect(receber).not.toHaveBeenCalled();
+      } finally {
+        outraAba.close();
+      }
+    },
+  );
+
+  it('does not announce a reload with an existing session even if an attempt was left pending', async () => {
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    const original = Object.getOwnPropertyDescriptor(window.performance, 'getEntriesByType');
+    Object.defineProperty(window.performance, 'getEntriesByType', {
+      configurable: true,
+      value: () => [{ type: 'reload' }],
+    });
+    try {
+      TestBed.inject(SessaoService).prepararEntrada('minhas-coletas');
+      const fixture = await abrirPagina('/minhas-coletas');
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne('/api/coletas').flush([]);
+      await fixture.whenStable();
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window.performance, 'getEntriesByType', original);
+      else Reflect.deleteProperty(window.performance, 'getEntriesByType');
+      outraAba.close();
+    }
+  });
+
+  it('does not associate a session check with an attempt for a different destination', async () => {
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      TestBed.inject(SessaoService).prepararEntrada('minhas-coletas');
+      const fixture = await abrirPagina('/convites-recebidos');
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne('/api/convites-recebidos').flush([]);
+      await fixture.whenStable();
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      outraAba.close();
+    }
+  });
+
+  it('does not notify other tabs of an unsuccessful return even if an older session is active', async () => {
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      TestBed.inject(SessaoService).prepararEntrada('convites-recebidos');
+      const fixture = await abrirPagina('/convites-recebidos?entrada=nao-concluida');
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne('/api/convites-recebidos').flush([]);
+      await fixture.whenStable();
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      outraAba.close();
+    }
   });
 
   it('allows another attempt after an unsuccessful sign-in without using the external API host', async () => {
@@ -89,7 +376,7 @@ describe('Collection routes', () => {
       expect(pagina.querySelector('[role="alert"]')?.textContent).toContain(
         'Não foi possível concluir a entrada',
       );
-      expect(pagina.querySelector('a')?.getAttribute('href')).toBe(`${rotaSessao}/entrar`);
+      expect(pagina.querySelector('a')?.getAttribute('href')).toBe('/entrar');
       expect(pagina.querySelector('form')).toBeNull();
       expect(window.location.pathname + window.location.search).toBe(retorno);
       http.expectNone(() => true);
@@ -151,6 +438,354 @@ describe('Collection routes', () => {
     expect(window.location.pathname).toBe(rotaNovaColeta);
   });
 
+  function recebida(method: string, url: string) {
+    const request = http.expectOne({ method, url });
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    return request;
+  }
+
+  async function abrirConviteRecebido() {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste');
+    recebida('GET', formulariosRecebidos).flush(definicaoRecebida);
+    return fixture;
+  }
+
+  it('opens an account invitation, shares its saved draft and loads options on demand', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    expect(pagina.querySelector('h1')?.textContent).toBe(finalidade);
+    expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+    expect(pagina.textContent).not.toMatch(/Administrar|Resultados|Formulário concluído/);
+    const opcoes = `${formularioRecebido}/campos/campo-opcoes/opcoes`;
+    http.expectNone(opcoes);
+    pagina.querySelector('select')?.dispatchEvent(new Event('focus'));
+    recebida('GET', opcoes).flush([{ id: 'suporte', rotulo: 'Suporte', classificacao: 'COMUM' }]);
+    await fixture.whenStable();
+    expect(pagina.querySelector('select')?.textContent).toContain('Suporte');
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    const salvar = recebida('PUT', `${formularioRecebido}/rascunho`);
+    expect(salvar.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    salvar.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Rascunho salvo');
+    expect(pagina.textContent).not.toContain('Formulário concluído');
+    expect(pagina.querySelector('.submit-button')).not.toBeNull();
+  });
+
+  it('submits by account and replaces the editor with the definitive response', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    pagina.querySelector<HTMLButtonElement>('.submit-button')?.click();
+    const envio = recebida('POST', `${formularioRecebido}/respostas`);
+    expect(envio.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    envio.flush(
+      { formularioConcluido: true, participacaoCompleta: true },
+      { status: 201, statusText: 'Created' },
+    );
+    await fixture.whenStable();
+    recebida('GET', `${formularioRecebido}/resposta`).flush({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Participação concluída');
+    expect(pagina.querySelector('.resposta-textual')?.textContent).toBe('Rascunho compartilhado');
+    expect(pagina.querySelector('.submit-button')).toBeNull();
+  });
+
+  it.each(['concluído', 'encerrado'])(
+    'reconciles a submission conflict as %s without resubmitting',
+    async (estado) => {
+      const fixture = await abrirConviteRecebido();
+      const pagina: HTMLElement = fixture.nativeElement;
+      recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+      await fixture.whenStable();
+      pagina.querySelector<HTMLButtonElement>('.submit-button')?.click();
+      recebida('POST', `${formularioRecebido}/respostas`).flush(
+        {},
+        { status: 409, statusText: 'Conflict' },
+      );
+      recebida('GET', formulariosRecebidos).flush({
+        ...definicaoRecebida,
+        estadoParticipacao: estado === 'encerrado' ? 'ENCERRADA' : 'ABERTA',
+        formularios: [
+          { ...definicaoRecebida.formularios[0], formularioConcluido: estado === 'concluído' },
+        ],
+      });
+      await fixture.whenStable();
+      if (estado === 'concluído') {
+        recebida('GET', `${formularioRecebido}/resposta`).flush({
+          versaoId: 'versao-teste',
+          respostas: rascunhoRecebido.respostas,
+        });
+        await fixture.whenStable();
+        expect(pagina.textContent).toContain('Formulário concluído');
+      } else {
+        recebida('GET', `${formularioRecebido}/rascunho`).flush({
+          ...rascunhoRecebido,
+          editavel: false,
+        });
+        await fixture.whenStable();
+        expect(pagina.textContent).toContain('Esta coleta foi encerrada');
+        expect(pagina.querySelector('input')?.readOnly).toBe(true);
+        expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+      }
+      expect(pagina.textContent).not.toContain('Salvar rascunho');
+      expect(pagina.querySelector('.submit-button')).toBeNull();
+      http.expectNone({ method: 'POST', url: `${formularioRecebido}/respostas` });
+    },
+  );
+
+  it('does not treat a draft read failure as missing and confirms access after a draft 404', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 503, statusText: 'Unavailable' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Não foi possível carregar o rascunho');
+    expect(pagina.querySelector('input')).toBeNull();
+    pagina.querySelector('button')?.click();
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 404, statusText: 'Not Found' },
+    );
+    const progresso = recebida('GET', formulariosRecebidos);
+    await fixture.whenStable();
+    expect(pagina.querySelector('input')).toBeNull();
+    progresso.flush(definicaoRecebida);
+    await fixture.whenStable();
+    expect(pagina.querySelector('input')?.value).toBe('');
+    expect(pagina.querySelector('.submit-button')).not.toBeNull();
+  });
+
+  it('omits the optional choice when the selected draft option is cleared', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush({
+      ...rascunhoRecebido,
+      respostas: [
+        ...rascunhoRecebido.respostas,
+        { campoId: 'campo-opcoes', opcaoIds: ['suporte'] },
+      ],
+    });
+    recebida('GET', `${formularioRecebido}/campos/campo-opcoes/opcoes`).flush([
+      { id: 'suporte', rotulo: 'Suporte', classificacao: 'COMUM' },
+    ]);
+    await fixture.whenStable();
+    const seletor = pagina.querySelector('select');
+    if (!seletor) throw new Error('Seletor não encontrado');
+    expect(seletor.value).toBe('suporte');
+    seletor.value = '';
+    seletor.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    const salvar = recebida('PUT', `${formularioRecebido}/rascunho`);
+    expect(salvar.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    salvar.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    const seletorAtual = pagina.querySelector('select');
+    expect(seletorAtual?.value).toBe('');
+    expect(pagina.textContent).toContain('Rascunho salvo');
+  });
+
+  it('preserves unsaved participation and pending reads when another tab opens with the same session', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    const campo = pagina.querySelector('input');
+    if (!campo) throw new Error('Campo de resposta não encontrado');
+    campo.value = 'Edição ainda não salva';
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+    pagina.querySelector('select')?.dispatchEvent(new Event('focus'));
+    const opcoes = recebida('GET', `${formularioRecebido}/campos/campo-opcoes/opcoes`);
+    const outraAba = createEnvironmentInjector(
+      [SessaoService],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      outraAba.get(SessaoService).consultarRetorno('minhas-coletas', false).subscribe();
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      expect(opcoes.cancelled).toBe(false);
+      opcoes.flush([{ id: 'suporte', rotulo: 'Suporte', classificacao: 'COMUM' }]);
+      await fixture.whenStable();
+      expect(pagina.querySelector('input')?.value).toBe('Edição ainda não salva');
+      expect(pagina.querySelector('select')?.textContent).toContain('Suporte');
+    } finally {
+      outraAba.destroy();
+    }
+  });
+
+  it('clears a received invitation and cancels its draft read when another tab signs in', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    const leituraAntiga = recebida('GET', `${formularioRecebido}/rascunho`);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain(finalidade);
+    const outraAba = createEnvironmentInjector(
+      [SessaoService],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      const sessaoDaOutraAba = outraAba.get(SessaoService);
+      sessaoDaOutraAba.prepararEntrada('convites-recebidos');
+      sessaoDaOutraAba.consultarRetorno('convites-recebidos', false).subscribe();
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      expect(leituraAntiga.cancelled).toBe(true);
+      const novaLeitura = recebida('GET', formulariosRecebidos);
+      await fixture.whenStable();
+      expect(pagina.textContent).not.toContain(finalidade);
+      novaLeitura.flush({}, { status: 404, statusText: 'Not Found' });
+      await fixture.whenStable();
+      expect(pagina.textContent).toContain('Este convite não está disponível');
+    } finally {
+      outraAba.destroy();
+    }
+  });
+
+  it('clears a received invitation and its draft when a later protected read returns 401', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    pagina.querySelector('select')?.dispatchEvent(new Event('focus'));
+    recebida('GET', `${formularioRecebido}/campos/campo-opcoes/opcoes`).flush(
+      {},
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).not.toContain(finalidade);
+    expect(pagina.querySelector('input, select, button')).toBeNull();
+    expect(pagina.querySelector('a')?.getAttribute('href')).toBe(
+      '/entrar?destino=convites-recebidos',
+    );
+    expect(window.location.pathname).toBe('/convites-recebidos/convite-teste');
+  });
+
+  it('does not expose data or actions for an unavailable account invitation', async () => {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste#credencial-ignorada');
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', formulariosRecebidos).flush(
+      { finalidade, mensagem: 'Detalhe privado' },
+      { status: 404, statusText: 'Not Found' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Este convite não está disponível');
+    expect(pagina.textContent).not.toMatch(/Detalhe privado|Entender as necessidades/);
+    expect(pagina.querySelector('input, button, a')).toBeNull();
+  });
+
+  it('cancels old invitation and form reads when navigating by keyboard or changing invitation', async () => {
+    const fixture = await abrirPagina('/convites-recebidos/convite-teste');
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', formulariosRecebidos).flush({
+      ...definicaoRecebida,
+      formularios: [
+        ...definicaoRecebida.formularios,
+        { ...definicaoRecebida.formularios[0], formularioId: 'form-segundo' },
+      ],
+    });
+    const primeiro = recebida('GET', `${formularioRecebido}/rascunho`);
+    await fixture.whenStable();
+    const [aba1, aba2] = pagina.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    aba1.focus();
+    aba1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const segundo = recebida('GET', `${formulariosRecebidos}/form-segundo/rascunho`);
+    await fixture.whenStable();
+    expect(primeiro.cancelled).toBe(true);
+    expect(document.activeElement).toBe(aba2);
+    expect(aba2.getAttribute('aria-selected')).toBe('true');
+    await TestBed.inject(Router).navigateByUrl('/convites-recebidos/outro-convite');
+    expect(segundo.cancelled).toBe(true);
+    recebida('GET', '/api/convites-recebidos/outro-convite/formularios').flush(
+      {},
+      { status: 404, statusText: 'Not Found' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).not.toContain(finalidade);
+    expect(pagina.querySelector('input')).toBeNull();
+  });
+
+  it('replaces a pending list read with the new account and does not echo a login signal', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    const sessaoAnterior = http.expectOne(rotaSessao);
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      outraAba.postMessage('sessao-alterada');
+      expect(sessaoAnterior.cancelled).toBe(true);
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      const listaAnterior = http.expectOne('/api/coletas');
+      outraAba.postMessage('sessao-alterada');
+      expect(listaAnterior.cancelled).toBe(true);
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http
+        .expectOne('/api/coletas')
+        .flush([{ coletaId: 'nova', finalidade: 'Coleta de outra conta' }]);
+      await fixture.whenStable();
+      const pagina: HTMLElement = fixture.nativeElement;
+      expect(pagina.querySelector('li')?.textContent).toContain('Coleta de outra conta');
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      outraAba.close();
+    }
+  });
+
+  it('cancels a pending account list read after a confirmed Forms sign-out', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    const listaAnterior = http.expectOne('/api/coletas');
+    TestBed.inject(SessaoService).sair().subscribe();
+    http
+      .expectOne({ method: 'POST', url: `${rotaSessao}/sair` })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    expect(listaAnterior.cancelled).toBe(true);
+    http.expectOne(rotaSessao).flush({ autenticada: false });
+    await fixture.whenStable();
+    const pagina: HTMLElement = fixture.nativeElement;
+    expect(pagina.querySelector('a')?.textContent).toBe('Entrar com Google');
+    expect(pagina.querySelector('li')).toBeNull();
+  });
+
+  it('does not confirm or repeat a draft rejected because of origin', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush(rascunhoRecebido);
+    await fixture.whenStable();
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    recebida('PUT', `${formularioRecebido}/rascunho`).flush(
+      {},
+      { status: 403, statusText: 'Forbidden' },
+    );
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('A operação foi recusada');
+    expect(pagina.textContent).not.toContain('Rascunho salvo');
+    expect(pagina.querySelector('input')?.value).toBe('Rascunho compartilhado');
+    http.expectNone({ method: 'PUT', url: `${formularioRecebido}/rascunho` });
+  });
+
   it('opens the invitation at its existing address with its credential and without consulting the session', async () => {
     const fixture = await abrirPagina('/coletas/coleta-teste/formulario#convite%20teste');
     const pagina: HTMLElement = fixture.nativeElement;
@@ -183,6 +818,9 @@ describe('Collection routes', () => {
       prazoParticipacao: null,
       modalidade: 'ANONIMA',
     } satisfies DefinicaoConvite);
+    const rascunho = http.expectOne('/api/coletas/coleta-teste/formularios/form-teste/rascunho');
+    expect(rascunho.request.headers.get('Authorization')).toBe('Bearer convite teste');
+    rascunho.flush({ versaoId: 'versao-teste', respostas: [], editavel: true });
     await fixture.whenStable();
 
     expect(pagina.querySelector('h1')?.textContent).toBe('Conhecer a equipe');
@@ -256,6 +894,9 @@ describe('Collection routes', () => {
       prazoParticipacao: null,
       modalidade: 'ANONIMA',
     } satisfies DefinicaoConvite);
+    http
+      .expectOne(`${formularios}/form-teste/rascunho`)
+      .flush({ versaoId: 'versao-publicada', respostas: [], editavel: true });
     const urlOpcoes = `${formularios}/form-teste/campos/campo-departamento/opcoes`;
     await fixture.whenStable();
     http.expectNone(urlOpcoes);

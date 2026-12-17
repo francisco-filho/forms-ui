@@ -11,13 +11,19 @@
       <span class="eyebrow">Acesso ao convite</span>
       <h1>Não foi possível abrir</h1>
       <p>{{ erro() }}</p>
-      @if (credencial) {
-        <button class="secondary-button" type="button" (click)="reenviar()">Tentar novamente</button>
+      @if (semSessao()) {
+        <a id="entrada-convite" class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
+      } @else if (podeReconsultar()) {
+        <button class="secondary-button" type="button" (click)="carregarDefinicao()">
+          Tentar novamente
+        </button>
       }
     </section>
   } @else if (definicao(); as coleta) {
     <header class="page-header">
-      <a class="brand" href="/" aria-label="Forms — página inicial"><span class="brand-mark">f</span> forms</a>
+      <a class="brand" href="/" aria-label="Forms — página inicial"
+        ><span class="brand-mark">f</span> forms</a
+      >
       <span class="secure-label"><span aria-hidden="true">●</span> Convite seguro</span>
     </header>
 
@@ -32,7 +38,7 @@
         <strong>{{ coleta.modalidade === 'ANONIMA' ? 'Anônima' : 'Identificada' }}</strong>
         @if (coleta.prazoParticipacao) {
           <span class="meta-label deadline-label">Prazo</span>
-          <strong>{{ coleta.prazoParticipacao | date:'d MMM y, HH:mm' }}</strong>
+          <strong>{{ coleta.prazoParticipacao | date: 'd MMM y, HH:mm' }}</strong>
         }
       </div>
     </section>
@@ -40,18 +46,31 @@
     @if (encerrada()) {
       <div class="state-banner closed-banner" role="status">
         <span class="state-icon" aria-hidden="true">✓</span>
-        <div><strong>Esta coleta foi encerrada</strong><p>Você pode consultar os formulários, mas não enviar novas respostas.</p></div>
+        <div>
+          <strong>Esta coleta foi encerrada</strong>
+          <p>Você pode consultar os formulários, mas não enviar novas respostas.</p>
+        </div>
       </div>
     } @else if (coleta.participacaoCompleta) {
       <div class="state-banner complete-banner" role="status">
         <span class="state-icon" aria-hidden="true">✓</span>
-        <div><strong>Participação concluída</strong><p>Obrigado por compartilhar suas respostas.</p></div>
+        <div>
+          <strong>Participação concluída</strong>
+          <p>Obrigado por compartilhar suas respostas.</p>
+        </div>
       </div>
     }
 
+    <p class="submit-message" role="status">{{ aviso() }}</p>
+
     @if (formularios.length > 1) {
       <div class="form-layout">
-        <nav class="form-navigation" aria-label="Formulários da coleta" role="tablist" aria-orientation="vertical">
+        <nav
+          class="form-navigation"
+          aria-label="Formulários da coleta"
+          role="tablist"
+          aria-orientation="vertical"
+        >
           <span class="nav-heading">FORMULÁRIOS</span>
           @for (formulario of formularios; track formulario.formularioId; let index = $index) {
             <button
@@ -62,18 +81,39 @@
               [attr.aria-controls]="'panel-' + formulario.formularioId"
               [attr.aria-selected]="formulario.formularioId === formularioAtivoId()"
               [tabIndex]="formulario.formularioId === formularioAtivoId() ? 0 : -1"
+              [attr.aria-disabled]="gravacao() ? 'true' : null"
               (click)="selecionarFormulario(formulario.formularioId)"
-              (keydown.arrowdown)="moverAba(index, 1)"
-              (keydown.arrowup)="moverAba(index, -1)"
+              (keydown.arrowdown)="moverAba($event, index, 1)"
+              (keydown.arrowup)="moverAba($event, index, -1)"
+              (keydown.home)="moverAba($event, 0, 0)"
+              (keydown.end)="moverAba($event, formularios.length - 1, 0)"
             >
               <span class="tab-number">{{ index + 1 }}</span>
-              <span class="tab-copy"><strong>{{ formulario.titulo || 'Formulário ' + (index + 1) }}</strong><small>{{ formulario.formularioConcluido ? 'Concluído' : 'Pendente' }}</small></span>
-              <span class="tab-status" [class.is-complete]="formulario.formularioConcluido" aria-hidden="true">{{ formulario.formularioConcluido ? '✓' : '·' }}</span>
+              <span class="tab-copy"
+                ><strong>{{ formulario.titulo || 'Formulário ' + (index + 1) }}</strong
+                ><small>{{
+                  formulario.formularioConcluido ? 'Concluído' : 'Pendente'
+                }}</small></span
+              >
+              <span
+                class="tab-status"
+                [class.is-complete]="formulario.formularioConcluido"
+                aria-hidden="true"
+                >{{ formulario.formularioConcluido ? '✓' : '·' }}</span
+              >
             </button>
           }
-          <div class="progress-note">{{ formulariosConcluidos() }} de {{ formularios.length }} concluídos</div>
+          <div class="progress-note">
+            {{ formulariosConcluidos() }} de {{ formularios.length }} concluídos
+          </div>
         </nav>
-        <section class="form-panel" role="tabpanel" [id]="'panel-' + formularioAtivo?.formularioId" [attr.aria-labelledby]="'tab-' + formularioAtivo?.formularioId" tabindex="0">
+        <section
+          class="form-panel"
+          role="tabpanel"
+          [id]="'panel-' + formularioAtivo?.formularioId"
+          [attr.aria-labelledby]="'tab-' + formularioAtivo?.formularioId"
+          tabindex="0"
+        >
           <ng-container *ngTemplateOutlet="formularioTemplate"></ng-container>
         </section>
       </div>
@@ -83,24 +123,43 @@
       </section>
     }
 
-    <footer class="page-footer"><span>Suas respostas são enviadas com segurança.</span><span>Forms · Coletas</span></footer>
+    <footer class="page-footer">
+      <span>Suas respostas são enviadas com segurança.</span><span>Forms · Coletas</span>
+    </footer>
 
     <ng-template #formularioTemplate>
       @if (formularioAtivo; as formulario) {
         <div class="form-heading">
           <span class="eyebrow">{{ formulario.titulo || 'Formulário' }}</span>
-          @if (formulario.descricao) { <h2>{{ formulario.descricao }}</h2> }
+          @if (formulario.descricao) {
+            <h2>{{ formulario.descricao }}</h2>
+          }
           @if (!somenteLeitura) {
             <p>Responda às perguntas abaixo. <span class="required-note">* Obrigatória</span></p>
           }
         </div>
         @if (formulario.formularioConcluido) {
-          <div class="state-banner complete-banner" role="status"><span class="state-icon">✓</span><div><strong>Formulário concluído</strong><p>As respostas enviadas não podem ser alteradas.</p></div></div>
-          <app-resposta-definitiva
-            [coletaId]="coleta.coletaId"
-            [formulario]="formulario"
-            [credencial]="credencial"
-          />
+          <div class="state-banner complete-banner" role="status">
+            <span class="state-icon">✓</span>
+            <div>
+              <strong>Formulário concluído</strong>
+              <p>As respostas enviadas não podem ser alteradas.</p>
+            </div>
+          </div>
+          @if (acesso(); as acessoAtual) {
+            <app-resposta-definitiva
+              [acesso]="acessoAtual"
+              [formulario]="formulario"
+              (acessoRecusado)="acessoRecusado($event)"
+            />
+          }
+        } @else if (rascunho() === 'carregando') {
+          <p role="status">Carregando rascunho…</p>
+        } @else if (rascunho() === 'erro') {
+          <p role="alert">Não foi possível carregar o rascunho.</p>
+          <button class="secondary-button" type="button" (click)="consultarRascunho()">
+            Consultar rascunho novamente
+          </button>
         } @else {
           <ng-container *ngTemplateOutlet="camposTemplate"></ng-container>
         }
@@ -111,49 +170,168 @@
       @if (formularioAtivo; as formulario) {
         @for (campo of formulario.campos; track campo.id) {
           <article class="question-card" [attr.id]="'question-' + campo.id">
-            <label class="question-label" [attr.for]="campo.tipo.startsWith('TEXTO') ? 'field-' + campo.id : null">
-              {{ campo.rotulo }} @if (campo.obrigatorio) { <span class="required-star" aria-hidden="true">*</span> }
+            <label
+              class="question-label"
+              [id]="'label-' + campo.id"
+              [attr.for]="
+                campo.tipo.startsWith('TEXTO') || campo.apresentacao === 'COMBOBOX'
+                  ? 'field-' + campo.id
+                  : null
+              "
+            >
+              {{ campo.rotulo }}
+              @if (campo.obrigatorio) {
+                <span class="required-star" aria-hidden="true">*</span>
+              }
             </label>
-            <p class="field-kind">{{ tipoPergunta(campo.tipo) }}{{ campo.obrigatorio ? ' · Obrigatória' : ' · Opcional' }}</p>
+            <p class="field-kind">
+              {{ tipoPergunta(campo.tipo)
+              }}{{ campo.obrigatorio ? ' · Obrigatória' : ' · Opcional' }}
+            </p>
             @if (campo.tipo === 'TEXTO_CURTO') {
-              <input class="text-control" [id]="'field-' + campo.id" type="text" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, lerTexto($event))" />
+              <input
+                class="text-control"
+                [id]="'field-' + campo.id"
+                type="text"
+                [value]="valor(campo).texto"
+                [readOnly]="somenteLeitura || !!gravacao()"
+                [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                [attr.aria-describedby]="descricaoErro(campo.id)"
+                [required]="campo.obrigatorio"
+                (input)="alterarTexto(campo, lerTexto($event))"
+              />
             } @else if (campo.tipo === 'TEXTO_AMPLO') {
-              <textarea class="text-control text-area" [id]="'field-' + campo.id" rows="5" [value]="valor(campo).texto" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (input)="alterarTexto(campo, lerTexto($event))"></textarea>
+              <textarea
+                class="text-control text-area"
+                [id]="'field-' + campo.id"
+                rows="5"
+                [value]="valor(campo).texto"
+                [readOnly]="somenteLeitura || !!gravacao()"
+                [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                [attr.aria-describedby]="descricaoErro(campo.id)"
+                [required]="campo.obrigatorio"
+                (input)="alterarTexto(campo, lerTexto($event))"
+              ></textarea>
             } @else {
-              @if (campo.tipo === 'SELECAO_MULTIPLA' && limiteSelecao(campo)) { <p class="selection-hint">Escolha {{ limiteSelecao(campo) }}</p> }
+              @if (campo.tipo === 'SELECAO_MULTIPLA' && limiteSelecao(campo)) {
+                <p class="selection-hint">Escolha {{ limiteSelecao(campo) }}</p>
+              }
               @if (campo.apresentacao === 'COMBOBOX') {
-                <select class="text-control option-select" [multiple]="campo.tipo === 'SELECAO_MULTIPLA'" [disabled]="somenteLeitura" [required]="campo.obrigatorio" (focus)="aoInteragirComOpcoes(campo)" (change)="atualizarSelecao(campo, $event)">
-                  @if (campo.tipo === 'SELECAO_UNICA') { <option value="">{{ statusOpcoes(campo) === 'aguardando' ? 'Interaja para carregar opções' : 'Selecione uma opção' }}</option> }
+                <select
+                  class="text-control option-select"
+                  [id]="'field-' + campo.id"
+                  [multiple]="campo.tipo === 'SELECAO_MULTIPLA'"
+                  [disabled]="somenteLeitura || !!gravacao()"
+                  [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                  [attr.aria-describedby]="descricaoErro(campo.id)"
+                  [required]="campo.obrigatorio"
+                  (focus)="aoInteragirComOpcoes(campo)"
+                  (change)="atualizarSelecao(campo, $event)"
+                >
+                  @if (campo.tipo === 'SELECAO_UNICA') {
+                    <option value="">
+                      {{
+                        statusOpcoes(campo) === 'aguardando'
+                          ? 'Interaja para carregar opções'
+                          : campo.obrigatorio
+                            ? 'Selecione uma opção'
+                            : 'Sem resposta'
+                      }}
+                    </option>
+                  }
                   @for (opcao of opcoesPara(campo); track opcao.id) {
-                    <option [value]="opcao.id" [selected]="valor(campo).opcoes.includes(opcao.id)">{{ opcao.rotulo }}</option>
+                    <option [value]="opcao.id" [selected]="valor(campo).opcoes.includes(opcao.id)">
+                      {{ opcao.rotulo }}
+                    </option>
                   }
                 </select>
-                @if (statusOpcoes(campo) === 'carregando') { <p class="options-state" role="status">Carregando opções…</p> }
-                @if (statusOpcoes(campo) === 'erro') { <div class="options-error" role="alert"><span>Não foi possível carregar as opções.</span><button type="button" (click)="tentarOpcoesNovamente(campo)">Tentar novamente</button></div> }
+                @if (statusOpcoes(campo) === 'carregando') {
+                  <p class="options-state" role="status">Carregando opções…</p>
+                }
+                @if (statusOpcoes(campo) === 'erro') {
+                  <div class="options-error" role="alert">
+                    <span>Não foi possível carregar as opções.</span
+                    ><button type="button" (click)="tentarOpcoesNovamente(campo)">
+                      Tentar novamente
+                    </button>
+                  </div>
+                }
               } @else if (statusOpcoes(campo) === 'aguardando') {
-                <button class="load-options-button" type="button" [disabled]="somenteLeitura" (click)="aoInteragirComOpcoes(campo)">Carregar opções</button>
+                <button
+                  class="load-options-button"
+                  type="button"
+                  [disabled]="!!gravacao()"
+                  (click)="aoInteragirComOpcoes(campo)"
+                >
+                  Carregar opções
+                </button>
               } @else if (statusOpcoes(campo) === 'carregando') {
                 <p class="options-state" role="status">Carregando opções…</p>
               } @else if (statusOpcoes(campo) === 'erro') {
-                <div class="options-error" role="alert"><span>Não foi possível carregar as opções.</span><button type="button" (click)="tentarOpcoesNovamente(campo)">Tentar novamente</button></div>
+                <div class="options-error" role="alert">
+                  <span>Não foi possível carregar as opções.</span
+                  ><button type="button" (click)="tentarOpcoesNovamente(campo)">
+                    Tentar novamente
+                  </button>
+                </div>
               } @else {
-                <div class="option-list" [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : null" [attr.aria-label]="campo.rotulo">
+                <div
+                  class="option-list"
+                  [attr.role]="campo.tipo === 'SELECAO_UNICA' ? 'radiogroup' : 'group'"
+                  [attr.aria-labelledby]="'label-' + campo.id"
+                  [attr.aria-invalid]="erroCampo(campo.id) ? 'true' : null"
+                  [attr.aria-describedby]="descricaoErro(campo.id)"
+                >
                   @for (opcao of opcoesPara(campo); track opcao.id) {
-                    <label class="option-item" [class.declaration-option]="opcao.classificacao !== 'COMUM'">
-                      <input [type]="campo.tipo === 'SELECAO_UNICA' ? 'radio' : 'checkbox'" [name]="'field-' + campo.id" [value]="opcao.id" [checked]="valor(campo).opcoes.includes(opcao.id)" [disabled]="somenteLeitura" [required]="campo.obrigatorio && $index === 0" (change)="alterarOpcao(campo, opcao.id, lerMarcado($event))" />
+                    <label
+                      class="option-item"
+                      [class.declaration-option]="opcao.classificacao !== 'COMUM'"
+                    >
+                      <input
+                        [type]="campo.tipo === 'SELECAO_UNICA' ? 'radio' : 'checkbox'"
+                        [name]="'field-' + campo.id"
+                        [value]="opcao.id"
+                        [checked]="valor(campo).opcoes.includes(opcao.id)"
+                        [disabled]="somenteLeitura || !!gravacao()"
+                        [required]="campo.obrigatorio && $index === 0"
+                        (change)="alterarOpcao(campo, opcao.id, lerMarcado($event))"
+                      />
                       <span>{{ opcao.rotulo }}</span>
                     </label>
                   }
                 </div>
               }
             }
-            @if (erroCampo(campo.id)) { <p class="field-error" [attr.id]="'field-error-' + campo.id" role="alert" tabindex="-1">{{ erroCampo(campo.id) }}</p> }
+            @if (erroCampo(campo.id)) {
+              <p
+                class="field-error"
+                [attr.id]="'field-error-' + campo.id"
+                role="alert"
+                tabindex="-1"
+              >
+                {{ erroCampo(campo.id) }}
+              </p>
+            }
           </article>
         }
         @if (!somenteLeitura) {
           <div class="submit-row">
-            <p class="submit-message" role="status" aria-live="polite">{{ aviso() }}</p>
-            <button class="submit-button" type="button" [disabled]="concluindo()" (click)="submeter()">{{ concluindo() ? 'Enviando…' : 'Enviar formulário' }}</button>
+            <button
+              class="secondary-button"
+              type="button"
+              [disabled]="!!gravacao()"
+              (click)="salvarRascunho()"
+            >
+              {{ gravacao() === 'rascunho' ? 'Salvando…' : 'Salvar rascunho' }}
+            </button>
+            <button
+              class="submit-button"
+              type="button"
+              [disabled]="!!gravacao()"
+              (click)="submeter()"
+            >
+              {{ gravacao() === 'resposta' ? 'Enviando…' : 'Enviar formulário' }}
+            </button>
           </div>
         }
       }

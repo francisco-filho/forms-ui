@@ -1,0 +1,44 @@
+<main class="page-shell">
+  <header class="intro-card">
+    <div class="intro-copy">
+      <h1>{{ titulo }}</h1>
+    </div>
+  </header>
+
+  @if (estado(); as atual) {
+    @switch (atual.tipo) {
+      @case ('carregando') {
+        <p role="status">Carregando…</p>
+      }
+      @case ('sem-sessao') {
+        @if (atual.entradaNaoConcluida) {
+          <p role="alert">Não foi possível concluir a entrada. Você pode tentar novamente.</p>
+        } @else {
+          <p>Entre com Google para acessar esta lista.</p>
+        }
+        <a class="secondary-button" [href]="entradaUrl">Entrar com Google</a>
+      }
+      @case ('erro') {
+        <p role="alert">Não foi possível carregar a lista.</p>
+        <button class="secondary-button" type="button" (click)="consultarNovamente()">
+          Tentar novamente
+        </button>
+      }
+      @case ('pronta') {
+        @if (atual.itens.length) {
+          <ul class="grid gap-3">
+            @for (item of atual.itens; track item.id) {
+              <li>
+                <a class="secondary-button" [routerLink]="item.rota"
+                  >{{ acao }}: {{ item.finalidade }}</a
+                >
+              </li>
+            }
+          </ul>
+        } @else {
+          <p role="status">{{ vazio }}</p>
+        }
+      }
+    }
+  }
+</main>

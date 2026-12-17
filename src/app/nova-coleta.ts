@@ -47,7 +47,7 @@ export class NovaColeta {
   private readonly acaoSessao = viewChild<ElementRef<HTMLElement>>('acaoSessao');
   private readonly botaoSair = viewChild<ElementRef<HTMLElement>>('botaoSair');
   private readonly avisoSaida = viewChild<ElementRef<HTMLElement>>('avisoSaida');
-  protected readonly entradaUrl = this.sessaoApi.entradaUrl;
+  protected readonly entradaUrl = this.sessaoApi.entradaPara('nova-coleta');
   protected readonly entradaNaoConcluida = signal(
     inject(ActivatedRoute).snapshot.queryParamMap.get('entrada') === 'nao-concluida',
   );
@@ -100,25 +100,26 @@ export class NovaColeta {
   }
 
   private consultarSessao(): void {
-    this.sessaoApi
-      .consultar()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (autenticada) => {
-          if (!autenticada && this.saidaIncerta()) {
-            this.concluirSaida();
-            return;
-          }
-          if (autenticada) {
-            this.entradaNaoConcluida.set(false);
-            this.retomadaPendente.set(false);
-          }
-          this.saidaIncerta.set(false);
-          this.sessao.set(autenticada ? 'conectada' : 'desconectada');
-          this.focarAcaoSessao();
-        },
-        error: () => this.sessaoNaoConfirmada(),
-      });
+    const sessao =
+      this.retomadaPendente() || this.saidaIncerta()
+        ? this.sessaoApi.consultar()
+        : this.sessaoApi.consultarRetorno('nova-coleta', this.entradaNaoConcluida());
+    sessao.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (autenticada) => {
+        if (!autenticada && this.saidaIncerta()) {
+          this.concluirSaida();
+          return;
+        }
+        if (autenticada) {
+          this.entradaNaoConcluida.set(false);
+          this.retomadaPendente.set(false);
+        }
+        this.saidaIncerta.set(false);
+        this.sessao.set(autenticada ? 'conectada' : 'desconectada');
+        this.focarAcaoSessao();
+      },
+      error: () => this.sessaoNaoConfirmada(),
+    });
   }
 
   protected pedirSaida(): void {

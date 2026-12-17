@@ -99,7 +99,7 @@ describe('Criação de Coleta', () => {
     await confirmarSessao(false);
 
     const entrada = elemento<HTMLAnchorElement>('a');
-    expect(entrada.getAttribute('href')).toBe(`${sessao}/entrar`);
+    expect(entrada.getAttribute('href')).toBe('/entrar');
     expect(entrada.textContent?.trim()).toBe('Entrar com Google');
     expect(entrada.target).toBe('');
     expect(document.activeElement).toBe(entrada);
@@ -298,7 +298,7 @@ describe('Criação de Coleta', () => {
     await fixture.whenStable();
 
     const entrada = elemento<HTMLAnchorElement>('a');
-    expect(entrada.getAttribute('href')).toBe(`${sessao}/entrar`);
+    expect(entrada.getAttribute('href')).toBe('/entrar');
     expect(entrada.target).toBe('_blank');
     expect(entrada.relList.contains('noopener')).toBe(true);
     expect(document.activeElement).toBe(entrada);
