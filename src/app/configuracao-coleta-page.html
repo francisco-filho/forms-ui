@@ -1,0 +1,139 @@
+<main class="page-shell">
+  <header class="intro-card">
+    <div class="intro-copy">
+      <h1 #titulo tabindex="-1">Configuração da Coleta</h1>
+      <p>Somente para consulta</p>
+    </div>
+  </header>
+
+  <a class="secondary-button mb-4 inline-block" routerLink="/minhas-coletas"
+    >Voltar para Minhas Coletas</a
+  >
+
+  @let atual = estado();
+  @switch (atual.tipo) {
+    @case ('carregando') {
+      <p role="status">Carregando a configuração…</p>
+    }
+    @case ('sem-sessao') {
+      <p role="alert">Entre com Google para consultar esta configuração.</p>
+      <a class="secondary-button inline-block" [href]="entradaUrl">Entrar com Google</a>
+    }
+    @case ('indisponivel') {
+      <p role="alert">Esta configuração está indisponível.</p>
+    }
+    @case ('estado-incompativel') {
+      <p role="alert">A configuração não está mais disponível no estado atual da Coleta.</p>
+    }
+    @case ('erro') {
+      <p role="alert">Não foi possível carregar a configuração.</p>
+      <button class="secondary-button" type="button" (click)="consultarNovamente()">
+        Tentar novamente
+      </button>
+    }
+    @case ('pronta') {
+      @let coleta = atual.configuracao;
+      <section class="form-panel mb-4" aria-labelledby="finalidade-coleta">
+        <div class="form-heading">
+          <h2 id="finalidade-coleta">Finalidade</h2>
+        </div>
+        <p class="mb-4 wrap-anywhere whitespace-pre-wrap">{{ coleta.finalidade }}</p>
+        <dl class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt class="question-label">Estado</dt>
+            <dd>{{ rotulosParticipacao[coleta.estadoParticipacao] }}</dd>
+          </div>
+          <div>
+            <dt class="question-label">Modalidade</dt>
+            <dd>{{ rotulosModalidade[coleta.modalidade] }}</dd>
+          </div>
+          @if (atual.prazoFormatado && coleta.prazoParticipacao) {
+            <div>
+              <dt class="question-label">Prazo de participação</dt>
+              <dd>
+                <time [attr.datetime]="coleta.prazoParticipacao">{{ atual.prazoFormatado }}</time>
+              </dd>
+            </div>
+          }
+        </dl>
+      </section>
+
+      <section class="form-panel mb-4" aria-labelledby="formularios-configurados">
+        <div class="form-heading">
+          <h2 id="formularios-configurados">Formulários</h2>
+        </div>
+        <ol class="ml-5 list-decimal space-y-5">
+          @for (
+            formulario of coleta.formularios;
+            track formulario.formularioId;
+            let indice = $index
+          ) {
+            <li>
+              <h3 class="wrap-anywhere text-lg font-semibold">
+                {{ formulario.titulo || 'Formulário ' + (indice + 1) }}
+              </h3>
+              @if (formulario.descricao) {
+                <p class="wrap-anywhere whitespace-pre-wrap">{{ formulario.descricao }}</p>
+              }
+              <ol class="ml-5 list-decimal" aria-label="Perguntas">
+                @for (campo of formulario.campos; track campo.id) {
+                  <li class="question-card">
+                    <h4 class="question-label wrap-anywhere whitespace-pre-wrap">
+                      {{ campo.rotulo }}
+                    </h4>
+                    <p>
+                      {{ rotulosTiposCampo[campo.tipo] }} ·
+                      {{ campo.obrigatorio ? 'Obrigatória' : 'Opcional' }}
+                    </p>
+                    @if (campo.apresentacao; as apresentacao) {
+                      <p>Apresentação: {{ rotulosApresentacao[apresentacao] }}</p>
+                    }
+                    @if (campo.disponibilizacao; as disponibilizacao) {
+                      <p>
+                        Carregamento das opções: {{ rotulosDisponibilizacao[disponibilizacao] }}
+                      </p>
+                    }
+                    @if (campo.minimoSelecoes !== undefined) {
+                      <p>Mínimo de seleções: {{ campo.minimoSelecoes }}</p>
+                    }
+                    @if (campo.maximoSelecoes !== undefined) {
+                      <p>Máximo de seleções: {{ campo.maximoSelecoes }}</p>
+                    }
+                    @if (campo.opcoes?.length) {
+                      <p class="mt-2 font-semibold">Opções</p>
+                      <ul class="ml-5 list-disc">
+                        @for (opcao of campo.opcoes; track opcao.id) {
+                          <li class="wrap-anywhere">
+                            {{ opcao.rotulo }}
+                            @if (opcao.classificacao !== 'COMUM') {
+                              ({{ rotulosClassificacao[opcao.classificacao] }})
+                            }
+                          </li>
+                        }
+                      </ul>
+                    }
+                  </li>
+                }
+              </ol>
+            </li>
+          }
+        </ol>
+      </section>
+
+      <section class="form-panel" aria-labelledby="destinatarios-configurados">
+        <div class="form-heading">
+          <h2 id="destinatarios-configurados">Destinatários cadastrados</h2>
+        </div>
+        @if (coleta.destinatarios.length) {
+          <ul class="ml-5 list-disc">
+            @for (email of coleta.destinatarios; track email) {
+              <li class="wrap-anywhere">{{ email }}</li>
+            }
+          </ul>
+        } @else {
+          <p role="status">Nenhum destinatário cadastrado.</p>
+        }
+      </section>
+    }
+  }
+</main>
