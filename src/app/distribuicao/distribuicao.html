@@ -113,14 +113,18 @@
                     reenviar, mesmo em caso de falha.
                   </p>
                   <p id="estado-lista" class="submit-message" role="status">
-                    @if (alterada()) {
-                      Salve as alterações da lista antes de enviar.
+                    @if (configuracaoAlterada()) {
+                      @if (porSessao) {
+                        Salve as alterações de destinatários, prazo ou modalidade antes de enviar.
+                      } @else {
+                        Salve as alterações da lista antes de enviar.
+                      }
                     }
                   </p>
                   <button
                     class="submit-button"
                     type="button"
-                    [disabled]="alterada() || gravacao() !== null"
+                    [disabled]="configuracaoAlterada() || gravacao() !== null"
                     aria-describedby="aviso-tentativa estado-lista"
                     (click)="enviar()"
                   >
@@ -184,7 +188,7 @@
               <button
                 class="secondary-button"
                 type="submit"
-                [disabled]="gravacao() !== null || (prazo().trim() || null) === participacao.prazo"
+                [disabled]="gravacao() !== null || !prazoAlterado()"
               >
                 Salvar prazo
               </button>
@@ -207,7 +211,7 @@
               <button
                 class="secondary-button"
                 type="submit"
-                [disabled]="gravacao() !== null || modalidade() === participacao.modalidade"
+                [disabled]="gravacao() !== null || !modalidadeAlterada()"
               >
                 Salvar modalidade
               </button>

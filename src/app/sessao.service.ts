@@ -15,12 +15,13 @@ export class SessaoService {
     ? new this.janela.BroadcastChannel('forms-sessao')
     : null;
   private readonly saiu = new Subject<void>();
+  private entradaComunicada = false;
   readonly entradaUrl = `${this.url}/entrar`;
   readonly revalidar = merge(
     this.saiu,
     this.canal
       ? fromEvent<MessageEvent<unknown>>(this.canal, 'message').pipe(
-          filter((evento) => evento.data === 'sessao-encerrada'),
+          filter((evento) => evento.data === 'sessao-alterada'),
           map(() => undefined),
         )
       : EMPTY,
@@ -56,6 +57,18 @@ export class SessaoService {
       );
   }
 
+  consultarEntrada(): Observable<boolean> {
+    return this.consultar().pipe(
+      tap((autenticada) => {
+        // O retorno de sucesso não identifica a sessão. Confirme a entrada no novo documento
+        // e invalide as leituras das outras abas uma vez, sem emitir durante revalidações.
+        if (!autenticada || this.entradaComunicada) return;
+        this.entradaComunicada = true;
+        this.canal?.postMessage('sessao-alterada');
+      }),
+    );
+  }
+
   sair(): Observable<boolean> {
     return this.http
       .post<unknown>(`${this.url}/sair`, null, {
@@ -67,7 +80,7 @@ export class SessaoService {
         tap((confirmada) => {
           if (!confirmada) return;
           this.saiu.next();
-          this.canal?.postMessage('sessao-encerrada');
+          this.canal?.postMessage('sessao-alterada');
         }),
       );
   }

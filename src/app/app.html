@@ -233,7 +233,9 @@
                       {{
                         statusOpcoes(campo) === 'aguardando'
                           ? 'Interaja para carregar opções'
-                          : 'Selecione uma opção'
+                          : campo.obrigatorio
+                            ? 'Selecione uma opção'
+                            : 'Sem resposta'
                       }}
                     </option>
                   }

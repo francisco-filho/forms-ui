@@ -198,8 +198,11 @@ export class App implements OnInit {
   }
 
   protected atualizarSelecao(campo: Campo, event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const selecionadas = Array.from(select.selectedOptions).map((option) => option.value);
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement)) return;
+    const selecionadas = Array.from(select.selectedOptions, (option) => option.value).filter(
+      Boolean,
+    );
     const especiais = selecionadas.filter((id) => this.classificacaoOpcao(campo, id) !== 'COMUM');
     this.atualizarValor(campo, {
       ...this.valor(campo),

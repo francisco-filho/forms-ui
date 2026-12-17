@@ -1,6 +1,7 @@
 import { BrowserPlatformLocation, PlatformLocation } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AppShell } from './app-shell';
@@ -52,6 +53,27 @@ const rascunhoRecebido = {
   editavel: true,
 };
 
+class CanalTeste extends EventTarget {
+  private static readonly canais = new Set<CanalTeste>();
+
+  constructor(readonly name: string) {
+    super();
+    CanalTeste.canais.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    for (const canal of CanalTeste.canais) {
+      if (canal !== this && canal.name === this.name) {
+        canal.dispatchEvent(new MessageEvent('message', { data }));
+      }
+    }
+  }
+
+  close(): void {
+    CanalTeste.canais.delete(this);
+  }
+}
+
 function obterFinalidade(pagina: HTMLElement): HTMLTextAreaElement {
   const campo = pagina.querySelector('textarea');
   if (!campo) throw new Error('Campo de finalidade não encontrado');
@@ -69,6 +91,7 @@ describe('Collection routes', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
+    vi.stubGlobal('BroadcastChannel', CanalTeste);
     urlAnterior = window.location.href;
     tituloAnterior = document.title;
     TestBed.configureTestingModule({
@@ -86,6 +109,7 @@ describe('Collection routes', () => {
   afterEach(() => {
     window.history.replaceState(null, '', urlAnterior);
     document.title = tituloAnterior;
+    vi.unstubAllGlobals();
     http.verify();
   });
 
@@ -201,6 +225,43 @@ describe('Collection routes', () => {
       expect(pagina.querySelector('[role="status"]')?.textContent).toBe(vazio);
       expect(pagina.querySelector('[role="alert"]')).toBeNull();
     });
+  });
+
+  it.each([
+    [rotaNovaColeta, null],
+    ['/minhas-coletas', '/api/coletas'],
+    ['/convites-recebidos', '/api/convites-recebidos'],
+  ])('announces a confirmed session from the entry landing page %s', async (rota, api) => {
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      const fixture = await abrirPagina(rota);
+      const verificacao = http.expectOne(rotaSessao);
+      expect(receber).not.toHaveBeenCalled();
+      verificacao.flush({ autenticada: true });
+      if (api) http.expectOne(api).flush([]);
+      await fixture.whenStable();
+      expect(receber).toHaveBeenCalledTimes(1);
+      expect(receber.mock.calls[0][0].data).toBe('sessao-alterada');
+    } finally {
+      outraAba.close();
+    }
+  });
+
+  it('does not notify other tabs of an unsuccessful return even if an older session is active', async () => {
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      const fixture = await abrirPagina('/convites-recebidos?entrada=nao-concluida');
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http.expectOne('/api/convites-recebidos').flush([]);
+      await fixture.whenStable();
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      outraAba.close();
+    }
   });
 
   it('allows another attempt after an unsuccessful sign-in without using the external API host', async () => {
@@ -414,6 +475,66 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('.submit-button')).not.toBeNull();
   });
 
+  it('omits the optional choice when the selected draft option is cleared', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    recebida('GET', `${formularioRecebido}/rascunho`).flush({
+      ...rascunhoRecebido,
+      respostas: [
+        ...rascunhoRecebido.respostas,
+        { campoId: 'campo-opcoes', opcaoIds: ['suporte'] },
+      ],
+    });
+    recebida('GET', `${formularioRecebido}/campos/campo-opcoes/opcoes`).flush([
+      { id: 'suporte', rotulo: 'Suporte', classificacao: 'COMUM' },
+    ]);
+    await fixture.whenStable();
+    const seletor = pagina.querySelector('select');
+    if (!seletor) throw new Error('Seletor não encontrado');
+    expect(seletor.value).toBe('suporte');
+    seletor.value = '';
+    seletor.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    [...pagina.querySelectorAll('button')]
+      .find((item) => item.textContent?.trim() === 'Salvar rascunho')
+      ?.click();
+    const salvar = recebida('PUT', `${formularioRecebido}/rascunho`);
+    expect(salvar.request.body).toEqual({
+      versaoId: 'versao-teste',
+      respostas: rascunhoRecebido.respostas,
+    });
+    salvar.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    const seletorAtual = pagina.querySelector('select');
+    expect(seletorAtual?.value).toBe('');
+    expect(pagina.textContent).toContain('Rascunho salvo');
+  });
+
+  it('clears a received invitation and cancels its draft read when another tab signs in', async () => {
+    const fixture = await abrirConviteRecebido();
+    const pagina: HTMLElement = fixture.nativeElement;
+    const leituraAntiga = recebida('GET', `${formularioRecebido}/rascunho`);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain(finalidade);
+    const outraAba = createEnvironmentInjector(
+      [SessaoService],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      outraAba.get(SessaoService).consultarEntrada().subscribe();
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      expect(leituraAntiga.cancelled).toBe(true);
+      const novaLeitura = recebida('GET', formulariosRecebidos);
+      await fixture.whenStable();
+      expect(pagina.textContent).not.toContain(finalidade);
+      novaLeitura.flush({}, { status: 404, statusText: 'Not Found' });
+      await fixture.whenStable();
+      expect(pagina.textContent).toContain('Este convite não está disponível');
+    } finally {
+      outraAba.destroy();
+    }
+  });
+
   it('clears a received invitation and its draft when a later protected read returns 401', async () => {
     const fixture = await abrirConviteRecebido();
     const pagina: HTMLElement = fixture.nativeElement;
@@ -475,6 +596,32 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     expect(pagina.textContent).not.toContain(finalidade);
     expect(pagina.querySelector('input')).toBeNull();
+  });
+
+  it('replaces a pending list read with the new account and does not echo a login signal', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    const sessaoAnterior = http.expectOne(rotaSessao);
+    const outraAba = new BroadcastChannel('forms-sessao');
+    const receber = vi.fn();
+    outraAba.addEventListener('message', receber);
+    try {
+      outraAba.postMessage('sessao-alterada');
+      expect(sessaoAnterior.cancelled).toBe(true);
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      const listaAnterior = http.expectOne('/api/coletas');
+      outraAba.postMessage('sessao-alterada');
+      expect(listaAnterior.cancelled).toBe(true);
+      http.expectOne(rotaSessao).flush({ autenticada: true });
+      http
+        .expectOne('/api/coletas')
+        .flush([{ coletaId: 'nova', finalidade: 'Coleta de outra conta' }]);
+      await fixture.whenStable();
+      const pagina: HTMLElement = fixture.nativeElement;
+      expect(pagina.querySelector('li')?.textContent).toContain('Coleta de outra conta');
+      expect(receber).not.toHaveBeenCalled();
+    } finally {
+      outraAba.close();
+    }
   });
 
   it('cancels a pending account list read after a confirmed Forms sign-out', async () => {

@@ -37,6 +37,12 @@ type EstadoPagina =
   'carregando' | 'indisponivel' | 'erro' | 'pronta' | 'reconciliando' | 'incerta' | 'sem-sessao';
 type Gravacao = 'salvando' | 'enviando' | 'administrando';
 type CampoAdmin = 'prazo' | 'modalidade' | 'email';
+type CampoConfiguracao = 'destinatarios' | 'prazo' | 'modalidade';
+interface RetornoConsulta {
+  mensagem: string;
+  campoSalvo?: CampoConfiguracao;
+  focarParticipacao?: boolean;
+}
 const rotulosParticipacao: Record<Participacao['estado'], string> = {
   EM_PREPARACAO: 'Em preparação',
   ABERTA: 'Aberta',
@@ -73,6 +79,7 @@ export class DistribuicaoPage implements OnInit {
   private readonly entrada = viewChild<ElementRef<HTMLAnchorElement>>('entrada');
   private readonly estadoParticipacao = viewChild<ElementRef<HTMLElement>>('estadoParticipacao');
   private acesso: AcessoDistribuicao | null = null;
+  private retornoPendente?: RetornoConsulta;
   private proximoId = 0;
 
   protected readonly porSessao = this.rota.snapshot.data['porSessao'] === true;
@@ -114,6 +121,19 @@ export class DistribuicaoPage implements OnInit {
     );
   });
 
+  private readonly prazoNormalizado = computed(() => this.prazo().trim() || null);
+  protected readonly prazoAlterado = computed(() => {
+    const salvo = this.distribuicao()?.participacao;
+    return !!salvo && this.prazoNormalizado() !== salvo.prazo;
+  });
+  protected readonly modalidadeAlterada = computed(() => {
+    const salvo = this.distribuicao()?.participacao;
+    return !!salvo && this.modalidade() !== salvo.modalidade;
+  });
+  protected readonly configuracaoAlterada = computed(
+    () => this.alterada() || this.prazoAlterado() || this.modalidadeAlterada(),
+  );
+
   ngOnInit(): void {
     this.router.events
       .pipe(
@@ -149,7 +169,9 @@ export class DistribuicaoPage implements OnInit {
 
   protected consultarNovamente(): void {
     const estado = this.estado();
-    if (estado === 'erro' || estado === 'incerta') this.consultarEstado(estado === 'incerta');
+    if (estado === 'erro' || estado === 'incerta') {
+      this.consultarEstado(estado === 'incerta', this.retornoPendente);
+    }
   }
 
   protected atualizarSituacao(): void {
@@ -162,7 +184,7 @@ export class DistribuicaoPage implements OnInit {
     }
   }
 
-  private consultarEstado(reconciliar: boolean, confirmacao = '', moverFoco = false): void {
+  private consultarEstado(reconciliar: boolean, retorno?: RetornoConsulta): void {
     this.limparRetorno();
     this.erroAdmin.set(null);
     this.gravacao.set(null);
@@ -171,13 +193,14 @@ export class DistribuicaoPage implements OnInit {
       this.marcarIndisponivel();
       return;
     }
-    const preservarEdicao = reconciliar && this.emPreparacao() && this.alterada();
+    this.retornoPendente = retorno;
     this.estado.set(reconciliar ? 'reconciliando' : 'carregando');
     this.noAcessoAtual(this.api.consultar(this.acesso)).subscribe({
       next: (distribuicao) => {
-        this.aplicarDistribuicao(distribuicao, preservarEdicao, reconciliar);
-        if (confirmacao) this.aviso.set(confirmacao);
-        if (moverFoco) this.focar(this.estadoParticipacao);
+        this.retornoPendente = undefined;
+        this.aplicarDistribuicao(distribuicao, reconciliar, retorno?.campoSalvo);
+        if (retorno) this.aviso.set(retorno.mensagem);
+        if (retorno?.focarParticipacao) this.focar(this.estadoParticipacao);
       },
       error: (erro: unknown) => {
         if (this.tratarAcessoRecusado(erro)) return;
@@ -192,18 +215,24 @@ export class DistribuicaoPage implements OnInit {
 
   private aplicarDistribuicao(
     distribuicao: Distribuicao,
-    preservarEdicao: boolean,
     anunciarPreparo: boolean,
+    campoSalvo?: CampoConfiguracao,
   ): void {
+    const emPreparacao = distribuicao.situacao === 'EM_PREPARACAO';
+    const manterEdicao = emPreparacao && this.emPreparacao();
+    const manterDestinatarios = manterEdicao && campoSalvo !== 'destinatarios' && this.alterada();
+    const manterPrazo = manterEdicao && campoSalvo !== 'prazo' && this.prazoAlterado();
+    const manterModalidade =
+      manterEdicao && campoSalvo !== 'modalidade' && this.modalidadeAlterada();
     this.distribuicao.set(distribuicao);
     const participacao = distribuicao.participacao;
     if (participacao) {
-      this.prazo.set(participacao.prazo ?? '');
-      this.modalidade.set(participacao.modalidade);
+      if (!manterPrazo) this.prazo.set(participacao.prazo ?? '');
+      if (!manterModalidade) this.modalidade.set(participacao.modalidade);
       this.confirmarEncerramento.set(false);
     }
-    if (distribuicao.situacao === 'EM_PREPARACAO') {
-      if (!preservarEdicao) {
+    if (emPreparacao) {
+      if (!manterDestinatarios) {
         this.rascunho.set(distribuicao.destinatarios.map(({ email }) => this.novoItem(email)));
       }
       if (anunciarPreparo)
@@ -260,7 +289,10 @@ export class DistribuicaoPage implements OnInit {
       next: () => {
         this.gravacao.set(null);
         if (acesso.tipo === 'sessao') {
-          this.consultarEstado(false, 'Lista salva. Nenhum convite foi enviado.');
+          this.consultarEstado(false, {
+            mensagem: 'Lista salva. Nenhum convite foi enviado.',
+            campoSalvo: 'destinatarios',
+          });
           return;
         }
         this.distribuicao.set({
@@ -277,7 +309,7 @@ export class DistribuicaoPage implements OnInit {
   protected enviar(): void {
     const acesso = this.acesso;
     const distribuicao = this.distribuicao();
-    if (!acesso || !distribuicao || !this.podeEditar() || this.alterada()) return;
+    if (!acesso || !distribuicao || !this.podeEditar() || this.configuracaoAlterada()) return;
 
     this.limparRetorno();
     const emails = distribuicao.destinatarios.map(({ email }) => email);
@@ -292,7 +324,7 @@ export class DistribuicaoPage implements OnInit {
     this.noAcessoAtual(this.api.enviar(acesso)).subscribe({
       next: (resultado) => {
         this.gravacao.set(null);
-        this.aplicarDistribuicao(resultado, false, false);
+        this.aplicarDistribuicao(resultado, false);
       },
       error: (erro: unknown) =>
         this.tratarFalhaDeGravacao(
@@ -324,9 +356,9 @@ export class DistribuicaoPage implements OnInit {
 
   protected salvarPrazo(): void {
     const acesso = this.administracaoAtual();
-    if (!acesso || !this.podeEditar()) return;
+    if (!acesso || !this.podeEditar() || !this.prazoAlterado()) return;
     this.gravarAdmin(
-      this.api.salvarPrazo(acesso, this.prazo().trim() || null),
+      this.api.salvarPrazo(acesso, this.prazoNormalizado()),
       'Prazo salvo.',
       'prazo',
     );
@@ -334,7 +366,7 @@ export class DistribuicaoPage implements OnInit {
 
   protected salvarModalidade(): void {
     const acesso = this.administracaoAtual();
-    if (!acesso || !this.podeEditar()) return;
+    if (!acesso || !this.podeEditar() || !this.modalidadeAlterada()) return;
     this.gravarAdmin(
       this.api.salvarModalidade(acesso, this.modalidade()),
       'Modalidade salva.',
@@ -431,7 +463,11 @@ export class DistribuicaoPage implements OnInit {
           this.aviso.set(mensagem);
           this.consultarAcessos();
         } else {
-          this.consultarEstado(true, mensagem, focarParticipacao);
+          this.consultarEstado(true, {
+            mensagem,
+            campoSalvo: campo === 'email' ? undefined : campo,
+            focarParticipacao,
+          });
         }
       },
       error: (erro: unknown) => {
@@ -447,10 +483,9 @@ export class DistribuicaoPage implements OnInit {
             mensagem: 'A operação foi recusada. Nenhuma alteração foi confirmada.',
           });
         } else {
-          this.consultarEstado(
-            true,
-            'Operação não confirmada. Confira o estado atualizado antes de agir.',
-          );
+          this.consultarEstado(true, {
+            mensagem: 'Operação não confirmada. Confira o estado atualizado antes de agir.',
+          });
         }
       },
     });
@@ -472,6 +507,7 @@ export class DistribuicaoPage implements OnInit {
   }
 
   private limparDados(): void {
+    this.retornoPendente = undefined;
     this.limparRetorno();
     this.distribuicao.set(null);
     this.rascunho.set([]);

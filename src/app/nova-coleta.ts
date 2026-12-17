@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, map } from 'rxjs';
 import { ConfiguradorColeta } from './configurador-coleta';
 import { CriacaoColetaService } from './criacao-coleta.service';
@@ -40,6 +40,7 @@ const INCERTEZA =
 export class NovaColeta {
   private readonly api = inject(CriacaoColetaService);
   private readonly sessaoApi = inject(SessaoService);
+  private readonly entradaInicial = !inject(Router).navigated;
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly confirmacao = viewChild<ElementRef<HTMLElement>>('confirmacao');
@@ -100,25 +101,29 @@ export class NovaColeta {
   }
 
   private consultarSessao(): void {
-    this.sessaoApi
-      .consultar()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (autenticada) => {
-          if (!autenticada && this.saidaIncerta()) {
-            this.concluirSaida();
-            return;
-          }
-          if (autenticada) {
-            this.entradaNaoConcluida.set(false);
-            this.retomadaPendente.set(false);
-          }
-          this.saidaIncerta.set(false);
-          this.sessao.set(autenticada ? 'conectada' : 'desconectada');
-          this.focarAcaoSessao();
-        },
-        error: () => this.sessaoNaoConfirmada(),
-      });
+    const sessao =
+      this.entradaInicial &&
+      !this.entradaNaoConcluida() &&
+      !this.retomadaPendente() &&
+      !this.saidaIncerta()
+        ? this.sessaoApi.consultarEntrada()
+        : this.sessaoApi.consultar();
+    sessao.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (autenticada) => {
+        if (!autenticada && this.saidaIncerta()) {
+          this.concluirSaida();
+          return;
+        }
+        if (autenticada) {
+          this.entradaNaoConcluida.set(false);
+          this.retomadaPendente.set(false);
+        }
+        this.saidaIncerta.set(false);
+        this.sessao.set(autenticada ? 'conectada' : 'desconectada');
+        this.focarAcaoSessao();
+      },
+      error: () => this.sessaoNaoConfirmada(),
+    });
   }
 
   protected pedirSaida(): void {

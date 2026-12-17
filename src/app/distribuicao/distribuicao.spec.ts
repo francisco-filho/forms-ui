@@ -150,6 +150,77 @@ describe('Distribuição da Coleta', () => {
     http.expectNone((req) => req.method === 'POST');
   });
 
+  it('preserva os campos ainda não salvos ao confirmar outro e só libera envio após salvar todos', async () => {
+    const inicial = {
+      ...emPreparacao('inicial@example.test'),
+      estadoParticipacao: 'EM_PREPARACAO',
+      prazoParticipacao: null,
+      modalidade: 'ANONIMA',
+    };
+    await abrir(rotaConta);
+    conta('GET', 'distribuicao').flush(inicial);
+    await estabilizar();
+    editar(0, 'corrigido@example.test');
+    const prazoDigitado = '2030-12-31T18:00-03:00';
+    preencher(campo('prazo-participacao'), prazoDigitado);
+    const modalidade = pagina.querySelector('select');
+    if (!modalidade) throw new Error('Modalidade não encontrada');
+    modalidade.value = 'IDENTIFICADA';
+    modalidade.dispatchEvent(new Event('change', { bubbles: true }));
+    await estabilizar();
+    botao('Salvar lista').click();
+    conta('PUT', 'destinatarios').flush(null, semCorpo);
+    const comDestinatarios = { ...inicial, ...emPreparacao('corrigido@example.test') };
+    conta('GET', 'distribuicao').flush(comDestinatarios);
+    await estabilizar();
+    expect(campos()[0].value).toBe('corrigido@example.test');
+    expect(botao('Salvar lista').disabled).toBe(true);
+    expect(campo('prazo-participacao').value).toBe(prazoDigitado);
+    expect(pagina.querySelector('select')?.value).toBe('IDENTIFICADA');
+    expect(botao('Enviar convites').disabled).toBe(true);
+    botao('Enviar convites').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
+
+    botao('Salvar prazo').click();
+    const prazo = conta('PUT', 'prazo-participacao');
+    expect(prazo.request.body).toEqual({ prazoParticipacao: prazoDigitado });
+    prazo.flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush({}, { status: 503, statusText: 'Unavailable' });
+    await estabilizar();
+    botao('Consultar novamente').click();
+    const comPrazo = { ...comDestinatarios, prazoParticipacao: prazoSalvo };
+    conta('GET', 'distribuicao').flush(comPrazo);
+    await estabilizar();
+    expect(campo('prazo-participacao').value).toBe(prazoSalvo);
+    expect(pagina.querySelector('select')?.value).toBe('IDENTIFICADA');
+    expect(botao('Salvar prazo').disabled).toBe(true);
+    expect(botao('Enviar convites').disabled).toBe(true);
+    expect(pagina.querySelector('#estado-lista')?.textContent).toContain('prazo ou modalidade');
+    botao('Enviar convites').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
+
+    botao('Salvar modalidade').click();
+    const salvar = conta('PUT', 'modalidade');
+    expect(salvar.request.body).toEqual({ modalidade: 'IDENTIFICADA' });
+    salvar.flush(null, semCorpo);
+    conta('GET', 'distribuicao').flush({ ...comPrazo, modalidade: 'IDENTIFICADA' });
+    await estabilizar();
+    expect(campo('prazo-participacao').value).toBe(prazoSalvo);
+    expect(botao('Salvar modalidade').disabled).toBe(true);
+    expect(botao('Enviar convites').disabled).toBe(false);
+    http.expectNone({ method: 'POST', url: `${apiConta}/envio` });
+    botao('Enviar convites').click();
+    conta('POST', 'envio').flush({
+      ...encerrada(['corrigido@example.test', 'ACEITO_SMTP']),
+      prazoParticipacao: prazoSalvo,
+      estadoParticipacao: 'ABERTA',
+      modalidade: 'IDENTIFICADA',
+    });
+    conta('GET', 'acessos-consulta').flush({ acessos: [] });
+    await estabilizar();
+    expect(pagina.textContent).toContain('Aceito pelo servidor de e-mail');
+  });
+
   it('reconcilia envio incerto e encerra a participação mesmo durante o envio', async () => {
     await abrir(rotaConta);
     conta('GET', 'distribuicao').flush({
