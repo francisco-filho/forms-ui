@@ -7,11 +7,53 @@ import { provideRouter, Router } from '@angular/router';
 import { AppShell } from './app-shell';
 import { routes } from './app.routes';
 import { DefinicaoConvite } from './formulario.service';
+import { ConfiguracaoColeta } from './lista-conta.service';
 import { DestinoEntrada, SessaoService } from './sessao.service';
 
 const rotaNovaColeta = '/coletas/nova';
 const rotaSessao = '/api/sessao';
 const finalidade = 'Entender as necessidades da equipe';
+const rotaConfiguracao = '/minhas-coletas/coleta-teste/configuracao';
+const apiConfiguracao = '/api/coletas/coleta-teste/configuracao';
+const configuracaoPreparada: ConfiguracaoColeta = {
+  finalidade,
+  estadoParticipacao: 'EM_PREPARACAO',
+  modalidade: 'ANONIMA',
+  prazoParticipacao: '2030-12-31T18:45:00-03:00',
+  formularios: [
+    {
+      formularioId: 'form-2',
+      versaoId: 'versao-2',
+      titulo: 'Materiais',
+      descricao: 'Diga o que está faltando.',
+      campos: [
+        {
+          id: 'campo-2',
+          rotulo: 'O que precisamos comprar?',
+          tipo: 'SELECAO_MULTIPLA',
+          obrigatorio: true,
+          ordem: 1,
+          apresentacao: 'CAIXAS_SELECAO',
+          minimoSelecoes: 1,
+          maximoSelecoes: 2,
+          opcoes: [
+            { id: 'opcao-2', rotulo: 'Papel', classificacao: 'COMUM' },
+            { id: 'opcao-1', rotulo: 'Caneta', classificacao: 'COMUM' },
+          ],
+        },
+        { id: 'campo-1', rotulo: 'Qual a cor?', tipo: 'TEXTO_CURTO', obrigatorio: false, ordem: 2 },
+      ],
+    },
+    {
+      formularioId: 'form-1',
+      versaoId: 'versao-1',
+      campos: [
+        { id: 'obs', rotulo: 'Observações', tipo: 'TEXTO_AMPLO', obrigatorio: false, ordem: 1 },
+      ],
+    },
+  ],
+  destinatarios: ['equipa-z@example.test', 'equipa-a@example.test'],
+};
 const formulariosRecebidos = '/api/convites-recebidos/convite-teste/formularios';
 const formularioRecebido = `${formulariosRecebidos}/form-teste`;
 const definicaoRecebida: DefinicaoConvite = {
@@ -300,6 +342,152 @@ describe('Collection routes', () => {
     expect(pagina.querySelector('li p')?.textContent).toBe('Encerrada');
     expect(pagina.querySelector('li a')?.textContent.trim()).toBe(`Administrar: ${finalidade}`);
     expect(pagina.querySelector(`a[href$="/configuracao"]`)).toBeNull();
+  });
+
+  it('opens a prepared collection from the list and reads its configuration in API order', async () => {
+    const fixture = await abrirPagina('/minhas-coletas');
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http
+      .expectOne('/api/coletas')
+      .flush([{ coletaId: 'coleta-teste', finalidade, estadoParticipacao: 'EM_PREPARACAO' }]);
+    await fixture.whenStable();
+    pagina.querySelector<HTMLAnchorElement>('a[href$="/configuracao"]')?.click();
+    await fixture.whenStable();
+    expect(window.location.pathname).toBe(rotaConfiguracao);
+    expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+    const titulo = pagina.querySelector('h1');
+    expect(titulo?.textContent).toBe('Configuração da Coleta');
+    expect(document.activeElement).toBe(titulo);
+
+    const consulta = http.expectOne({ method: 'GET', url: apiConfiguracao });
+    expect(consulta.request.headers.has('Authorization')).toBe(false);
+    consulta.flush(configuracaoPreparada);
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain(finalidade);
+    expect(pagina.textContent).toContain('Em preparação');
+    expect(pagina.textContent).toContain('Anônima');
+    expect(pagina.querySelector('time')?.textContent).toContain(
+      '31/12/2030 às 18:45:00 (UTC-03:00)',
+    );
+    expect(pagina.querySelector('time')?.getAttribute('datetime')).toBe(
+      configuracaoPreparada.prazoParticipacao,
+    );
+    expect([...pagina.querySelectorAll('h3')].map((titulo) => titulo.textContent.trim())).toEqual([
+      'Materiais',
+      'Formulário 2',
+    ]);
+    expect(pagina.textContent).toContain('Diga o que está faltando.');
+    expect(
+      [...pagina.querySelectorAll('h4')].map((pergunta) => pergunta.textContent.trim()),
+    ).toEqual(['O que precisamos comprar?', 'Qual a cor?', 'Observações']);
+    const pergunta = pagina.querySelector('h4')?.parentElement;
+    expect(pergunta?.textContent).toContain('Seleção múltipla · Obrigatória');
+    expect(pergunta?.textContent).toContain('Caixas de seleção');
+    expect(pergunta?.textContent).toContain('Mínimo de seleções: 1');
+    expect(pergunta?.textContent).toContain('Máximo de seleções: 2');
+    expect(
+      Array.from(pergunta?.querySelectorAll('ul li') ?? [], (opcao) => opcao.textContent.trim()),
+    ).toEqual(['Papel', 'Caneta']);
+    expect(pagina.textContent).toContain('Texto curto · Opcional');
+    expect(
+      [...pagina.querySelectorAll('[aria-labelledby="destinatarios-configurados"] li')].map(
+        (item) => item.textContent?.trim(),
+      ),
+    ).toEqual(configuracaoPreparada.destinatarios);
+    expect(
+      pagina.querySelector('form, input, textarea, select, button, [contenteditable]'),
+    ).toBeNull();
+  });
+
+  it('shows the embedded on-demand options of an identified open collection and no participation data', async () => {
+    const fixture = await abrirPagina(rotaConfiguracao);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(apiConfiguracao).flush({
+      ...configuracaoPreparada,
+      estadoParticipacao: 'ABERTA',
+      modalidade: 'IDENTIFICADA',
+      prazoParticipacao: null,
+      destinatarios: [],
+      formularios: [
+        {
+          formularioId: 'form-departamento',
+          versaoId: 'versao-historica',
+          formularioConcluido: true,
+          campos: [
+            {
+              id: 'departamento',
+              rotulo: 'Departamento',
+              tipo: 'SELECAO_UNICA',
+              obrigatorio: true,
+              ordem: 1,
+              apresentacao: 'COMBOBOX',
+              disponibilizacao: 'SOB_DEMANDA',
+              opcoes: [
+                { id: 'compras', rotulo: 'Compras', classificacao: 'COMUM' },
+                { id: 'incerto', rotulo: 'Desconhecido', classificacao: 'NAO_SEI' },
+              ],
+            },
+          ],
+        },
+      ],
+      respostas: ['Resposta que não deve aparecer'],
+      participacaoCompleta: true,
+    });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Aberta');
+    expect(pagina.textContent).toContain('Identificada');
+    expect(pagina.textContent).toContain('Sob demanda');
+    expect(pagina.textContent).toContain('Compras');
+    expect(pagina.textContent).toMatch(/Desconhecido\s*\(Não sei\)/);
+    expect(pagina.textContent).not.toContain('Resposta que não deve aparecer');
+    expect(pagina.querySelector('form, input, textarea, select, button')).toBeNull();
+    expect([...pagina.querySelectorAll('a')].map((link) => link.textContent.trim())).toEqual([
+      'Voltar para Minhas Coletas',
+    ]);
+    expect(pagina.querySelector('time')).toBeNull();
+    expect(pagina.textContent).not.toContain('Prazo de participação');
+    expect(pagina.querySelector('[role="status"]')?.textContent).toBe(
+      'Nenhum destinatário cadastrado.',
+    );
+    http.expectNone(() => true);
+  });
+
+  it('clears the detail and cancels superseded reads on route and session changes', async () => {
+    const fixture = await abrirPagina(rotaConfiguracao);
+    const pagina: HTMLElement = fixture.nativeElement;
+    const router = TestBed.inject(Router);
+    const primeiraConsulta = http.expectOne(apiConfiguracao);
+    const apiOutra = '/api/coletas/outra/configuracao';
+    await router.navigateByUrl('/minhas-coletas/outra/configuracao');
+    expect(primeiraConsulta.cancelled).toBe(true);
+    http
+      .expectOne(apiOutra)
+      .flush({ ...configuracaoPreparada, finalidade: 'Coleta da outra rota' });
+    await fixture.whenStable();
+    expect(pagina.textContent).toContain('Coleta da outra rota');
+
+    const outraAba = new BroadcastChannel('forms-sessao');
+    try {
+      outraAba.postMessage('sessao-alterada');
+      const consultaAnterior = http.expectOne(apiOutra);
+      await fixture.whenStable();
+      expect(pagina.textContent).not.toContain('Coleta da outra rota');
+      expect(pagina.textContent).not.toContain(configuracaoPreparada.destinatarios[0]);
+      expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+      outraAba.postMessage('sessao-alterada');
+      expect(consultaAnterior.cancelled).toBe(true);
+      http.expectOne(apiOutra).flush({
+        ...configuracaoPreparada,
+        finalidade: 'Coleta da sessão atual',
+        destinatarios: [],
+      });
+      await fixture.whenStable();
+      expect(pagina.textContent).toContain('Coleta da sessão atual');
+      expect(pagina.textContent).not.toContain(configuracaoPreparada.destinatarios[0]);
+    } finally {
+      outraAba.close();
+    }
   });
 
   const retornos: { destino: DestinoEntrada; rota: string; api?: string }[] = [

@@ -13,6 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { Observable, Subject, distinctUntilChanged, filter, map, startWith, takeUntil } from 'rxjs';
+import { rotulosTiposCampo } from './definicao-formulario';
 import {
   AcessoConvite,
   Campo,
@@ -147,17 +148,8 @@ export class App implements OnInit {
     }
   }
 
-  protected tipoPergunta(tipo: string): string {
-    return (
-      (
-        {
-          TEXTO_CURTO: 'Texto curto',
-          TEXTO_AMPLO: 'Texto longo',
-          SELECAO_UNICA: 'Seleção única',
-          SELECAO_MULTIPLA: 'Seleção múltipla',
-        } as Record<string, string>
-      )[tipo] ?? ''
-    );
+  protected tipoPergunta(tipo: Campo['tipo']): string {
+    return rotulosTiposCampo[tipo] ?? '';
   }
 
   protected selecionarFormulario(formularioId: string): void {

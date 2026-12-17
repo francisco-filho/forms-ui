@@ -2,12 +2,28 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ConfigService } from './config.service';
+import { Campo } from './definicao-formulario';
 import { EstadoParticipacao } from './estado-participacao';
 
 export interface ColetaDaConta {
   coletaId: string;
   finalidade: string;
   estadoParticipacao: EstadoParticipacao;
+}
+
+export interface ConfiguracaoColeta {
+  finalidade: string;
+  estadoParticipacao: Exclude<EstadoParticipacao, 'ENCERRADA'>;
+  modalidade: 'ANONIMA' | 'IDENTIFICADA';
+  prazoParticipacao: string | null;
+  formularios: {
+    formularioId: string;
+    versaoId: string;
+    titulo?: string;
+    descricao?: string;
+    campos: Campo[];
+  }[];
+  destinatarios: string[];
 }
 
 export interface ConviteRecebido {
@@ -24,6 +40,13 @@ export class ListaContaService {
     return this.http.get<ColetaDaConta[]>(this.config.apiUrlMesmaOrigem('/coletas'), {
       cache: 'no-store',
     });
+  }
+
+  consultarConfiguracao(coletaId: string): Observable<ConfiguracaoColeta> {
+    return this.http.get<ConfiguracaoColeta>(
+      this.config.apiUrlMesmaOrigem(`/coletas/${encodeURIComponent(coletaId)}/configuracao`),
+      { cache: 'no-store' },
+    );
   }
 
   listarConvites(): Observable<ConviteRecebido[]> {

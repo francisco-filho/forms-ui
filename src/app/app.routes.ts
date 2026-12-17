@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { App } from './app';
+import { ConfiguracaoColetaPage } from './configuracao-coleta-page';
 import { DistribuicaoPage } from './distribuicao/distribuicao';
 import { EntradaGoogle } from './entrada-google';
 import { Inicio } from './inicio';
@@ -20,6 +21,11 @@ export const routes: Routes = [
     component: DistribuicaoPage,
     data: { porSessao: true },
     title: 'Forms · Administração da Coleta',
+  },
+  {
+    path: 'minhas-coletas/:coletaId/configuracao',
+    component: ConfiguracaoColetaPage,
+    title: 'Forms · Configuração da Coleta',
   },
   { path: 'convites-recebidos', component: ListaConta, title: 'Forms · Convites recebidos' },
   {
