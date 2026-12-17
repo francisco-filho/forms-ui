@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { ConfigService } from './config.service';
 import { Campo } from './definicao-formulario';
 import { EstadoParticipacao } from './estado-participacao';
+import { ResultadosColeta } from './resultados-coleta';
 
 export interface ColetaDaConta {
   coletaId: string;
@@ -45,6 +46,15 @@ export class ListaContaService {
   consultarConfiguracao(coletaId: string): Observable<ConfiguracaoColeta> {
     return this.http.get<ConfiguracaoColeta>(
       this.config.apiUrlMesmaOrigem(`/coletas/${encodeURIComponent(coletaId)}/configuracao`),
+      { cache: 'no-store' },
+    );
+  }
+
+  consultarResultadosEncerrados(coletaId: string): Observable<ResultadosColeta> {
+    return this.http.get<ResultadosColeta>(
+      this.config.apiUrlMesmaOrigem(
+        `/coletas/${encodeURIComponent(coletaId)}/resultados-encerrados`,
+      ),
       { cache: 'no-store' },
     );
   }

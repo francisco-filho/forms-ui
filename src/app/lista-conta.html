@@ -37,9 +37,9 @@
                   <a class="secondary-button" [routerLink]="item.rota"
                     >{{ acao }}: {{ item.finalidade }}</a
                   >
-                  @if (item.rotaConfiguracao; as rota) {
-                    <a class="secondary-button" [routerLink]="rota"
-                      >Consultar configuração: {{ item.finalidade }}</a
+                  @if (item.detalhe; as detalhe) {
+                    <a class="secondary-button" [routerLink]="detalhe.rota"
+                      >{{ detalhe.rotulo }}: {{ item.finalidade }}</a
                     >
                   }
                 </div>
