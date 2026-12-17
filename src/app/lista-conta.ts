@@ -13,7 +13,7 @@ import {
   startWith,
   switchMap,
 } from 'rxjs';
-import { rotulosParticipacao } from './estado-participacao';
+import { EstadoParticipacao, rotulosParticipacao } from './estado-participacao';
 import { ListaContaService } from './lista-conta.service';
 import { DestinoEntrada, SessaoService } from './sessao.service';
 
@@ -22,8 +22,14 @@ interface ItemLista {
   finalidade: string;
   rota: string[];
   estado?: string;
-  rotaConfiguracao?: string[];
+  detalhe?: { rota: string[]; rotulo: string };
 }
+
+const detalhesColeta: Record<EstadoParticipacao, { segmento: string; rotulo: string }> = {
+  EM_PREPARACAO: { segmento: 'configuracao', rotulo: 'Consultar configuração' },
+  ABERTA: { segmento: 'configuracao', rotulo: 'Consultar configuração' },
+  ENCERRADA: { segmento: 'resultados', rotulo: 'Consultar resultados' },
+};
 
 type EstadoLista =
   | { tipo: 'carregando' | 'erro' }
@@ -89,16 +95,19 @@ export class ListaConta {
     if (this.minhasColetas) {
       return this.api.listarColetas().pipe(
         map((itens) =>
-          itens.map(({ coletaId, finalidade, estadoParticipacao }) => ({
-            id: coletaId,
-            finalidade,
-            estado: rotulosParticipacao[estadoParticipacao],
-            rota: ['/minhas-coletas', coletaId, 'administracao'],
-            rotaConfiguracao:
-              estadoParticipacao === 'EM_PREPARACAO' || estadoParticipacao === 'ABERTA'
-                ? ['/minhas-coletas', coletaId, 'configuracao']
-                : undefined,
-          })),
+          itens.map(({ coletaId, finalidade, estadoParticipacao }) => {
+            const detalhe = detalhesColeta[estadoParticipacao];
+            return {
+              id: coletaId,
+              finalidade,
+              estado: rotulosParticipacao[estadoParticipacao],
+              rota: ['/minhas-coletas', coletaId, 'administracao'],
+              detalhe: detalhe && {
+                rota: ['/minhas-coletas', coletaId, detalhe.segmento],
+                rotulo: detalhe.rotulo,
+              },
+            };
+          }),
         ),
       );
     }

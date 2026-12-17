@@ -6,6 +6,7 @@ import { EntradaGoogle } from './entrada-google';
 import { Inicio } from './inicio';
 import { ListaConta } from './lista-conta';
 import { NovaColeta } from './nova-coleta';
+import { ResultadosColetaPage } from './resultados-coleta-page';
 import { CatalogoTiposPage } from './tipos-opcoes/catalogo-tipos-page';
 import { TipoOpcoesPage } from './tipos-opcoes/tipo-opcoes-page';
 
@@ -26,6 +27,11 @@ export const routes: Routes = [
     path: 'minhas-coletas/:coletaId/configuracao',
     component: ConfiguracaoColetaPage,
     title: 'Forms · Configuração da Coleta',
+  },
+  {
+    path: 'minhas-coletas/:coletaId/resultados',
+    component: ResultadosColetaPage,
+    title: 'Forms · Resultados da Coleta',
   },
   { path: 'convites-recebidos', component: ListaConta, title: 'Forms · Convites recebidos' },
   {

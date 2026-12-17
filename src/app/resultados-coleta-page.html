@@ -1,0 +1,21 @@
+<main class="page-shell">
+  <header class="intro-card">
+    <div class="intro-copy">
+      <h1 #titulo tabindex="-1">Resultados da Coleta</h1>
+    </div>
+  </header>
+
+  <a class="secondary-button mb-4 inline-block" routerLink="/minhas-coletas"
+    >Voltar para Minhas Coletas</a
+  >
+
+  @let atual = estado();
+  @switch (atual.tipo) {
+    @case ('carregando') {
+      <p role="status">Carregando os resultados…</p>
+    }
+    @case ('erro') {
+      <p role="alert">Não foi possível carregar os resultados.</p>
+    }
+  }
+</main>

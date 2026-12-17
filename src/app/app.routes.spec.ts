@@ -15,6 +15,8 @@ const rotaSessao = '/api/sessao';
 const finalidade = 'Entender as necessidades da equipe';
 const rotaConfiguracao = '/minhas-coletas/coleta-teste/configuracao';
 const apiConfiguracao = '/api/coletas/coleta-teste/configuracao';
+const rotaResultados = '/minhas-coletas/coleta-teste/resultados';
+const apiResultados = '/api/coletas/coleta-teste/resultados-encerrados';
 const configuracaoPreparada: ConfiguracaoColeta = {
   finalidade,
   estadoParticipacao: 'EM_PREPARACAO',
@@ -219,7 +221,7 @@ describe('Collection routes', () => {
       lista.flush([item]);
       await fixture.whenStable();
       const links = pagina.querySelectorAll<HTMLAnchorElement>('li a');
-      expect(links).toHaveLength(1);
+      expect(links).toHaveLength(destino === 'minhas-coletas' ? 2 : 1);
       expect(links[0].textContent?.trim()).toBe(acao);
       expect(links[0].href).toBe(new URL(detalhe, window.location.origin).href);
     });
@@ -308,8 +310,52 @@ describe('Collection routes', () => {
         ['Administrar: Horário', '/minhas-coletas/horario/administracao'],
         ['Consultar configuração: Horário', '/minhas-coletas/horario/configuracao'],
       ],
-      [['Administrar: Equipamentos', '/minhas-coletas/equipamentos/administracao']],
+      [
+        ['Administrar: Equipamentos', '/minhas-coletas/equipamentos/administracao'],
+        ['Consultar resultados: Equipamentos', '/minhas-coletas/equipamentos/resultados'],
+      ],
     ]);
+    http.expectNone(() => true);
+
+    itens[2].querySelector<HTMLAnchorElement>('a[href$="/resultados"]')?.click();
+    await fixture.whenStable();
+    expect(window.location.pathname).toBe('/minhas-coletas/equipamentos/resultados');
+    expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+    const titulo = pagina.querySelector('h1');
+    expect(titulo?.textContent).toBe('Resultados da Coleta');
+    expect(document.activeElement).toBe(titulo);
+    const consulta = http.expectOne({
+      method: 'GET',
+      url: '/api/coletas/equipamentos/resultados-encerrados',
+    });
+    expect(consulta.request.headers.has('Authorization')).toBe(false);
+    expect(consulta.request.cache).toBe('no-store');
+    consulta.flush({ modalidade: 'ANONIMA', perguntas: [] });
+    await fixture.whenStable();
+    http.expectNone(() => true);
+  });
+
+  it('cancels results reads on collection changes and when leaving the page', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    const router = TestBed.inject(Router);
+    const anterior = http.expectOne(apiResultados);
+
+    await router.navigateByUrl('/minhas-coletas/outra/resultados');
+    await fixture.whenStable();
+    expect(anterior.cancelled).toBe(true);
+    expect(pagina.querySelector('[role="status"]')?.textContent).toContain('Carregando');
+    const atual = http.expectOne('/api/coletas/outra/resultados-encerrados');
+
+    const voltar = pagina.querySelector('a');
+    expect(voltar?.pathname).toBe('/minhas-coletas');
+    voltar?.click();
+    await fixture.whenStable();
+    expect(atual.cancelled).toBe(true);
+    http.expectOne(rotaSessao).flush({ autenticada: true });
+    http.expectOne('/api/coletas').flush([]);
+    await fixture.whenStable();
+    expect(pagina.querySelector('h1')?.textContent).toBe('Minhas Coletas');
   });
 
   it('reloads the list after visiting administration and uses the updated state from the API', async () => {
@@ -624,7 +670,9 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     expect(pagina.querySelector('li')?.textContent).toContain('Encerrada');
     expect(pagina.querySelector('li a')?.textContent.trim()).toBe(`Administrar: ${finalidade}`);
-    expect(pagina.querySelectorAll('li a')).toHaveLength(1);
+    expect(pagina.querySelector('li a[href$="/resultados"]')?.textContent?.trim()).toBe(
+      `Consultar resultados: ${finalidade}`,
+    );
   });
 
   const retornos: { destino: DestinoEntrada; rota: string; api?: string }[] = [
