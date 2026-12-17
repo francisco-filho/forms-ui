@@ -8,6 +8,7 @@ import { AppShell } from './app-shell';
 import { routes } from './app.routes';
 import { DefinicaoConvite } from './formulario.service';
 import { ConfiguracaoColeta } from './lista-conta.service';
+import { ResultadosColeta } from './resultados-coleta';
 import { DestinoEntrada, SessaoService } from './sessao.service';
 
 const rotaNovaColeta = '/coletas/nova';
@@ -56,6 +57,56 @@ const configuracaoPreparada: ConfiguracaoColeta = {
   ],
   destinatarios: ['equipa-z@example.test', 'equipa-a@example.test'],
 };
+const resultadosIdentificados = {
+  modalidade: 'IDENTIFICADA',
+  respostas: [
+    {
+      respostaId: 'resposta-1',
+      formularioId: 'form-materiais',
+      tituloFormulario: 'Materiais da equipe',
+      versaoId: 'versao-1',
+      emailDestinatario: 'convite@example.test',
+      campos: [
+        {
+          campoId: 'comentario',
+          rotulo: 'Como vai usar?',
+          tipo: 'TEXTO_AMPLO',
+          valor: 'No dia a dia.\n<b>Para anotar ideias.</b>',
+        },
+        {
+          campoId: 'materiais',
+          rotulo: 'O que prefere?',
+          tipo: 'SELECAO_MULTIPLA',
+          opcoesSelecionadas: [
+            { id: 'caderno', rotulo: 'Caderno', classificacao: 'COMUM' },
+            { id: 'caneta', rotulo: 'Caneta', classificacao: 'COMUM' },
+          ],
+        },
+      ],
+    },
+  ],
+  perguntas: [
+    {
+      formularioId: 'form-materiais',
+      tituloFormulario: 'Materiais da equipe',
+      campoId: 'materiais',
+      rotulo: 'O que prefere?',
+      tipo: 'SELECAO_MULTIPLA',
+      opcoes: [
+        { opcaoId: 'caderno', rotulo: 'Caderno', classificacao: 'COMUM', quantidade: 1 },
+        { opcaoId: 'caneta', rotulo: 'Caneta', classificacao: 'COMUM', quantidade: 1 },
+        { opcaoId: 'pasta', rotulo: 'Pasta', classificacao: 'COMUM', quantidade: 0 },
+      ],
+    },
+  ],
+} satisfies ResultadosColeta;
+const perguntaProtegida = {
+  formularioId: 'form-capacitacao',
+  campoId: 'dia',
+  rotulo: 'Qual dia?',
+  tipo: 'SELECAO_UNICA',
+  disponibilidade: 'INDISPONIVEL_POR_ANONIMATO',
+} satisfies Extract<ResultadosColeta, { modalidade: 'ANONIMA' }>['perguntas'][number];
 const formulariosRecebidos = '/api/convites-recebidos/convite-teste/formularios';
 const formularioRecebido = `${formulariosRecebidos}/form-teste`;
 const definicaoRecebida: DefinicaoConvite = {
@@ -357,6 +408,141 @@ describe('Collection routes', () => {
     await fixture.whenStable();
     expect(pagina.querySelector('h1')?.textContent).toBe('Minhas Coletas');
   });
+
+  it('shows only submitted fields under their form and preserves identified distribution counts', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    const segundaResposta = {
+      ...resultadosIdentificados.respostas[0],
+      respostaId: 'resposta-2',
+      formularioId: 'form-outro',
+      tituloFormulario: 'Equipamentos',
+      campos: [{ campoId: 'cor', rotulo: 'Qual cor?', tipo: 'TEXTO_CURTO', valor: 'Verde' }],
+    };
+    http.expectOne(apiResultados).flush({
+      ...resultadosIdentificados,
+      respostas: [...resultadosIdentificados.respostas, segundaResposta],
+    });
+    await fixture.whenStable();
+
+    const individuais = pagina.querySelector('[aria-labelledby="respostas-individuais"]');
+    const submissoes = individuais?.querySelectorAll('ol > li');
+    expect(submissoes).toHaveLength(2);
+    expect(submissoes?.[0].querySelector('h3')?.textContent?.trim()).toBe('Materiais da equipe');
+    expect(submissoes?.[0].textContent).toContain('E-mail do convite: convite@example.test');
+    expect(individuais?.textContent).toContain('não confirma quem respondeu');
+    const texto = submissoes?.[0].querySelector('dd p');
+    expect(texto?.textContent).toBe('No dia a dia.\n<b>Para anotar ideias.</b>');
+    expect(texto?.classList.contains('whitespace-pre-wrap')).toBe(true);
+    expect(texto?.querySelector('b')).toBeNull();
+    expect(
+      Array.from(submissoes?.[0].querySelectorAll('dd li') ?? [], (li) => li.textContent?.trim()),
+    ).toEqual(['Caderno', 'Caneta']);
+    expect(submissoes?.[1].querySelector('h3')?.textContent?.trim()).toBe('Equipamentos');
+    expect(submissoes?.[1].textContent).toMatch(/Qual cor\?\s*Verde/);
+
+    const distribuicoes = pagina.querySelector('[aria-labelledby="distribuicoes"]');
+    expect(distribuicoes?.textContent).toContain('O que prefere?');
+    expect(distribuicoes?.textContent).toContain('Materiais da equipe');
+    expect(Array.from(distribuicoes?.querySelectorAll('dd') ?? [], (dd) => dd.textContent)).toEqual(
+      ['1', '1', '0'],
+    );
+    expect(distribuicoes?.textContent).toMatch(/Pasta:\s*0/);
+    http.expectNone(() => true);
+  });
+
+  it('shows published anonymous counts and only a protection message for a protected question', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(apiResultados).flush({
+      modalidade: 'ANONIMA',
+      respostas: resultadosIdentificados.respostas,
+      totalSubmissoes: 17,
+      perguntas: [
+        {
+          ...perguntaProtegida,
+          campoId: 'horario',
+          rotulo: 'Qual horário?',
+          disponibilidade: 'DISPONIVEL',
+          opcoes: [
+            { opcaoId: 'manha', rotulo: 'Manhã', classificacao: 'COMUM', quantidade: 8 },
+            { opcaoId: 'tarde', rotulo: 'Tarde', classificacao: 'COMUM', quantidade: 9 },
+          ],
+        },
+        {
+          ...perguntaProtegida,
+          opcoes: [{ opcaoId: 'segunda', rotulo: 'Segunda', quantidade: 3 }],
+        },
+      ],
+    });
+    await fixture.whenStable();
+
+    const distribuicoes = pagina.querySelector('[aria-labelledby="distribuicoes"]');
+    const perguntas = distribuicoes?.querySelectorAll('ul > li');
+    expect(perguntas).toHaveLength(2);
+    expect(perguntas?.[0].textContent).toMatch(/Qual horário\?.*Manhã:\s*8.*Tarde:\s*9/s);
+    expect(perguntas?.[1].textContent).toContain('Qual dia?');
+    expect(perguntas?.[1].textContent).toContain('indisponível por proteção do anonimato');
+    expect(perguntas?.[1].querySelector('dl')).toBeNull();
+    expect(pagina.querySelector('[aria-labelledby="respostas-individuais"]')).toBeNull();
+    expect(pagina.textContent).not.toMatch(/Segunda|convite@example\.test|anotar ideias|17/);
+    http.expectNone(() => true);
+  });
+
+  it('announces no responses only for an empty identified response list and preserves counts', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(apiResultados).flush({
+      ...resultadosIdentificados,
+      respostas: [],
+      perguntas: resultadosIdentificados.perguntas.map((pergunta) => ({
+        ...pergunta,
+        opcoes: pergunta.opcoes.map((opcao) => ({ ...opcao, quantidade: 0 })),
+      })),
+    });
+    await fixture.whenStable();
+
+    expect(pagina.querySelector('[role="status"]')?.textContent).toBe('Nenhuma resposta recebida.');
+    expect(pagina.querySelector('[role="alert"]')).toBeNull();
+    expect(pagina.textContent).toMatch(/Caderno:\s*0/);
+  });
+
+  it('keeps a submitted form without filled fields as an individual response', async () => {
+    const fixture = await abrirPagina(rotaResultados);
+    const pagina: HTMLElement = fixture.nativeElement;
+    http.expectOne(apiResultados).flush({
+      ...resultadosIdentificados,
+      respostas: [{ ...resultadosIdentificados.respostas[0], campos: [] }],
+    });
+    await fixture.whenStable();
+
+    const resposta = pagina.querySelector('[aria-labelledby="respostas-individuais"] ol li');
+    expect(resposta?.textContent).toContain('Materiais da equipe');
+    expect(resposta?.textContent).toContain('Formulário submetido sem valores preenchidos.');
+    expect(pagina.textContent).not.toContain('Nenhuma resposta recebida');
+  });
+
+  it.each([
+    {
+      perguntas: [perguntaProtegida],
+      mensagem: 'Distribuição indisponível por proteção do anonimato.',
+    },
+    { perguntas: [], mensagem: 'Nenhuma distribuição disponível.' },
+  ])(
+    'does not infer submissions for anonymous results: $mensagem',
+    async ({ perguntas, mensagem }) => {
+      const fixture = await abrirPagina(rotaResultados);
+      const pagina: HTMLElement = fixture.nativeElement;
+      http.expectOne(apiResultados).flush({ modalidade: 'ANONIMA', perguntas });
+      await fixture.whenStable();
+
+      expect(pagina.querySelector('[aria-labelledby="distribuicoes"]')?.textContent).toContain(
+        mensagem,
+      );
+      expect(pagina.querySelector('[aria-labelledby="respostas-individuais"]')).toBeNull();
+      expect(pagina.textContent).not.toContain('Nenhuma resposta recebida');
+    },
+  );
 
   it('reloads the list after visiting administration and uses the updated state from the API', async () => {
     const id = '79d35a12-018f-4c75-97de-8501d75b1983';

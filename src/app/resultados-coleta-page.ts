@@ -14,9 +14,38 @@ import { ListaContaService } from './lista-conta.service';
 import { ResultadosColeta } from './resultados-coleta';
 
 type EstadoPagina =
-  { tipo: 'carregando' | 'erro' } | { tipo: 'pronta'; resultados: ResultadosColeta };
+  | { tipo: 'carregando' | 'erro' }
+  | { tipo: 'pronta'; conteudo: ReturnType<typeof prepararResultados> };
 
 const CARREGANDO: EstadoPagina = { tipo: 'carregando' };
+
+function prepararResultados(resultados: ResultadosColeta) {
+  const respostas = resultados.modalidade === 'IDENTIFICADA' ? resultados.respostas : null;
+  const perguntas =
+    resultados.modalidade === 'IDENTIFICADA'
+      ? resultados.perguntas
+      : resultados.perguntas.map((pergunta) => ({
+          ...pergunta,
+          opcoes: pergunta.disponibilidade === 'DISPONIVEL' ? pergunta.opcoes : null,
+        }));
+  const formularios = new Set(
+    [...perguntas, ...(respostas ?? [])].map(({ formularioId }) => formularioId),
+  );
+  const rotulos = new Map([...formularios].map((id, indice) => [id, `Formulário ${indice + 1}`]));
+  const rotular = ({
+    formularioId,
+    tituloFormulario,
+  }: {
+    formularioId: string;
+    tituloFormulario?: string;
+  }) => tituloFormulario || rotulos.get(formularioId);
+
+  return {
+    respostas:
+      respostas?.map((resposta) => ({ ...resposta, formulario: rotular(resposta) })) ?? null,
+    perguntas: perguntas.map((pergunta) => ({ ...pergunta, formulario: rotular(pergunta) })),
+  };
+}
 
 @Component({
   selector: 'app-resultados-coleta-page',
@@ -40,7 +69,10 @@ export class ResultadosColetaPage {
       ),
       switchMap((id) =>
         this.api.consultarResultadosEncerrados(id).pipe(
-          map((resultados): EstadoPagina => ({ tipo: 'pronta', resultados })),
+          map((resultados): EstadoPagina => ({
+            tipo: 'pronta',
+            conteudo: prepararResultados(resultados),
+          })),
           catchError(() => of<EstadoPagina>({ tipo: 'erro' })),
           startWith(CARREGANDO),
         ),

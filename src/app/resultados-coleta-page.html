@@ -17,5 +17,91 @@
     @case ('erro') {
       <p role="alert">Não foi possível carregar os resultados.</p>
     }
+    @case ('pronta') {
+      @let conteudo = atual.conteudo;
+      @if (conteudo.respostas; as respostas) {
+        <section class="form-panel mb-4" aria-labelledby="respostas-individuais">
+          <div class="form-heading">
+            <h2 id="respostas-individuais">Respostas individuais</h2>
+          </div>
+          @if (respostas.length) {
+            <p>O e-mail identifica o convite, não confirma quem respondeu.</p>
+            <ol class="ml-5 list-decimal space-y-5">
+              @for (resposta of respostas; track resposta.respostaId) {
+                <li class="question-card">
+                  <h3 class="question-label wrap-anywhere whitespace-pre-wrap">
+                    {{ resposta.formulario }}
+                  </h3>
+                  <p class="wrap-anywhere">E-mail do convite: {{ resposta.emailDestinatario }}</p>
+                  @if (resposta.campos.length) {
+                    <dl class="mt-3 space-y-3">
+                      @for (campo of resposta.campos; track campo.campoId) {
+                        <div>
+                          <dt class="question-label wrap-anywhere whitespace-pre-wrap">
+                            {{ campo.rotulo }}
+                          </dt>
+                          <dd>
+                            @if (campo.opcoesSelecionadas; as opcoes) {
+                              <ul class="ml-5 list-disc">
+                                @for (opcao of opcoes; track opcao.id) {
+                                  <li class="wrap-anywhere whitespace-pre-wrap">
+                                    {{ opcao.rotulo }}
+                                  </li>
+                                }
+                              </ul>
+                            } @else {
+                              <p class="wrap-anywhere whitespace-pre-wrap">{{ campo.valor }}</p>
+                            }
+                          </dd>
+                        </div>
+                      }
+                    </dl>
+                  } @else {
+                    <p>Formulário submetido sem valores preenchidos.</p>
+                  }
+                </li>
+              }
+            </ol>
+          } @else {
+            <p role="status">Nenhuma resposta recebida.</p>
+          }
+        </section>
+      }
+
+      <section class="form-panel" aria-labelledby="distribuicoes">
+        <div class="form-heading">
+          <h2 id="distribuicoes">Distribuições</h2>
+        </div>
+        @if (conteudo.perguntas.length) {
+          <ul class="space-y-3" role="list">
+            @for (
+              pergunta of conteudo.perguntas;
+              track pergunta.formularioId + '/' + pergunta.campoId
+            ) {
+              <li class="question-card">
+                <h3 class="question-label wrap-anywhere whitespace-pre-wrap">
+                  {{ pergunta.rotulo }}
+                </h3>
+                <p class="wrap-anywhere whitespace-pre-wrap">{{ pergunta.formulario }}</p>
+                @if (pergunta.opcoes; as opcoes) {
+                  <dl class="mt-3 space-y-2">
+                    @for (opcao of opcoes; track opcao.opcaoId) {
+                      <div class="flex flex-wrap gap-x-2">
+                        <dt class="wrap-anywhere whitespace-pre-wrap">{{ opcao.rotulo }}:</dt>
+                        <dd>{{ opcao.quantidade }}</dd>
+                      </div>
+                    }
+                  </dl>
+                } @else {
+                  <p>Distribuição indisponível por proteção do anonimato.</p>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <p role="status">Nenhuma distribuição disponível.</p>
+        }
+      </section>
+    }
   }
 </main>
