@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { App } from './app';
 import { DistribuicaoPage } from './distribuicao/distribuicao';
+import { EntradaGoogle } from './entrada-google';
 import { Inicio } from './inicio';
 import { ListaConta } from './lista-conta';
 import { NovaColeta } from './nova-coleta';
@@ -11,6 +12,7 @@ const tituloConvite = 'Forms · Responder coleta';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', component: Inicio, title: 'Forms' },
+  { path: 'entrar', component: EntradaGoogle, title: 'Forms · Entrar com Google' },
   { path: 'coletas/nova', component: NovaColeta, title: 'Forms · Nova Coleta' },
   { path: 'minhas-coletas', component: ListaConta, title: 'Forms · Minhas Coletas' },
   {

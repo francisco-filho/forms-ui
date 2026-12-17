@@ -1,10 +1,18 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, inject } from '@angular/core';
-import { EMPTY, Observable, Subject, filter, fromEvent, map, merge, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, defer, filter, fromEvent, map, merge, tap } from 'rxjs';
 import { ConfigService } from './config.service';
 
-export type DestinoEntrada = 'minhas-coletas' | 'convites-recebidos';
+export type DestinoEntrada = 'nova-coleta' | 'minhas-coletas' | 'convites-recebidos';
+
+interface TentativaEntrada {
+  destino: DestinoEntrada;
+  expiraEm: number;
+}
+
+const CHAVE_ENTRADA = 'forms:tentativa-entrada';
+const DURACAO_ENTRADA = 10 * 60 * 1000;
 
 @Injectable({ providedIn: 'root' })
 export class SessaoService {
@@ -15,8 +23,7 @@ export class SessaoService {
     ? new this.janela.BroadcastChannel('forms-sessao')
     : null;
   private readonly saiu = new Subject<void>();
-  private entradaComunicada = false;
-  readonly entradaUrl = `${this.url}/entrar`;
+  private retornoPendente?: TentativaEntrada;
   readonly revalidar = merge(
     this.saiu,
     this.canal
@@ -38,7 +45,22 @@ export class SessaoService {
   }
 
   entradaPara(destino: DestinoEntrada): string {
-    return `${this.entradaUrl}?destino=${destino}`;
+    return this.urlComDestino('/entrar', destino);
+  }
+
+  prepararEntrada(destino: DestinoEntrada): string {
+    this.retornoPendente = undefined;
+    const tentativa: TentativaEntrada = { destino, expiraEm: Date.now() + DURACAO_ENTRADA };
+    try {
+      this.janela?.sessionStorage.setItem(CHAVE_ENTRADA, JSON.stringify(tentativa));
+    } catch {
+      // O login continua se o armazenamento da aba estiver indisponível.
+    }
+    return this.urlComDestino(`${this.url}/entrar`, destino);
+  }
+
+  private urlComDestino(url: string, destino: DestinoEntrada): string {
+    return destino === 'nova-coleta' ? url : `${url}?destino=${destino}`;
   }
 
   consultar(): Observable<boolean> {
@@ -57,16 +79,54 @@ export class SessaoService {
       );
   }
 
-  consultarEntrada(): Observable<boolean> {
-    return this.consultar().pipe(
-      tap((autenticada) => {
-        // O retorno de sucesso não identifica a sessão. Confirme a entrada no novo documento
-        // e invalide as leituras das outras abas uma vez, sem emitir durante revalidações.
-        if (!autenticada || this.entradaComunicada) return;
-        this.entradaComunicada = true;
-        this.canal?.postMessage('sessao-alterada');
-      }),
-    );
+  consultarRetorno(destino: DestinoEntrada, entradaNaoConcluida: boolean): Observable<boolean> {
+    return defer(() => {
+      const tentativa = this.retornoPendente ?? this.consumirTentativa();
+      const retorno =
+        !entradaNaoConcluida && tentativa?.destino === destino && tentativa.expiraEm > Date.now()
+          ? tentativa
+          : undefined;
+      this.retornoPendente = retorno;
+      return this.consultar().pipe(
+        tap((autenticada) => {
+          if (!retorno || retorno !== this.retornoPendente) return;
+          this.retornoPendente = undefined;
+          if (autenticada && retorno.expiraEm > Date.now())
+            this.canal?.postMessage('sessao-alterada');
+        }),
+      );
+    });
+  }
+
+  private consumirTentativa(): TentativaEntrada | undefined {
+    try {
+      const armazenamento = this.janela?.sessionStorage;
+      const valor = armazenamento?.getItem(CHAVE_ENTRADA);
+      if (!valor) return;
+      armazenamento?.removeItem(CHAVE_ENTRADA);
+      const navegacao = this.janela?.performance.getEntriesByType?.('navigation')[0];
+      if (navegacao && 'type' in navegacao && navegacao.type !== 'navigate') return;
+      const tentativa: unknown = JSON.parse(valor);
+      if (
+        !tentativa ||
+        typeof tentativa !== 'object' ||
+        !('destino' in tentativa) ||
+        !('expiraEm' in tentativa)
+      )
+        return;
+      const { destino, expiraEm } = tentativa;
+      if (
+        (destino === 'nova-coleta' ||
+          destino === 'minhas-coletas' ||
+          destino === 'convites-recebidos') &&
+        typeof expiraEm === 'number'
+      ) {
+        return { destino, expiraEm };
+      }
+    } catch {
+      // Sem um início de entrada registrado nesta aba, não há retorno para sinalizar.
+    }
+    return undefined;
   }
 
   sair(): Observable<boolean> {

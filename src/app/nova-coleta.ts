@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { finalize, map } from 'rxjs';
 import { ConfiguradorColeta } from './configurador-coleta';
 import { CriacaoColetaService } from './criacao-coleta.service';
@@ -40,7 +40,6 @@ const INCERTEZA =
 export class NovaColeta {
   private readonly api = inject(CriacaoColetaService);
   private readonly sessaoApi = inject(SessaoService);
-  private readonly entradaInicial = !inject(Router).navigated;
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly confirmacao = viewChild<ElementRef<HTMLElement>>('confirmacao');
@@ -48,7 +47,7 @@ export class NovaColeta {
   private readonly acaoSessao = viewChild<ElementRef<HTMLElement>>('acaoSessao');
   private readonly botaoSair = viewChild<ElementRef<HTMLElement>>('botaoSair');
   private readonly avisoSaida = viewChild<ElementRef<HTMLElement>>('avisoSaida');
-  protected readonly entradaUrl = this.sessaoApi.entradaUrl;
+  protected readonly entradaUrl = this.sessaoApi.entradaPara('nova-coleta');
   protected readonly entradaNaoConcluida = signal(
     inject(ActivatedRoute).snapshot.queryParamMap.get('entrada') === 'nao-concluida',
   );
@@ -102,12 +101,9 @@ export class NovaColeta {
 
   private consultarSessao(): void {
     const sessao =
-      this.entradaInicial &&
-      !this.entradaNaoConcluida() &&
-      !this.retomadaPendente() &&
-      !this.saidaIncerta()
-        ? this.sessaoApi.consultarEntrada()
-        : this.sessaoApi.consultar();
+      this.retomadaPendente() || this.saidaIncerta()
+        ? this.sessaoApi.consultar()
+        : this.sessaoApi.consultarRetorno('nova-coleta', this.entradaNaoConcluida());
     sessao.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (autenticada) => {
         if (!autenticada && this.saidaIncerta()) {

@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   Subject,
   catchError,
@@ -31,6 +31,7 @@ const CARREGANDO: EstadoLista = { tipo: 'carregando' };
 
 @Component({
   selector: 'app-lista-conta',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   templateUrl: './lista-conta.html',
 })
@@ -38,7 +39,6 @@ export class ListaConta {
   private readonly rota = inject(ActivatedRoute);
   private readonly sessao = inject(SessaoService);
   private readonly api = inject(ListaContaService);
-  private readonly entradaInicial = !inject(Router).navigated;
   private readonly tentativa = new Subject<void>();
   private readonly minhasColetas = this.rota.snapshot.routeConfig?.path === 'minhas-coletas';
   private readonly destino: DestinoEntrada = this.minhasColetas
@@ -54,14 +54,9 @@ export class ListaConta {
   protected readonly estado = toSignal(
     combineLatest([
       this.rota.queryParamMap,
-      merge(
-        this.tentativa.pipe(map(() => true)),
-        this.sessao.revalidar.pipe(map(() => false)),
-      ).pipe(startWith(true)),
+      merge(this.tentativa, this.sessao.revalidar).pipe(startWith(undefined)),
     ]).pipe(
-      switchMap(([parametros, verificarEntrada]) =>
-        this.carregar(parametros.get('entrada') === 'nao-concluida', verificarEntrada),
-      ),
+      switchMap(([parametros]) => this.carregar(parametros.get('entrada') === 'nao-concluida')),
     ),
     { initialValue: CARREGANDO },
   );
@@ -70,16 +65,9 @@ export class ListaConta {
     this.tentativa.next();
   }
 
-  private carregar(
-    entradaNaoConcluida: boolean,
-    verificarEntrada: boolean,
-  ): Observable<EstadoLista> {
+  private carregar(entradaNaoConcluida: boolean): Observable<EstadoLista> {
     const semSessao: EstadoLista = { tipo: 'sem-sessao', entradaNaoConcluida };
-    const sessao =
-      this.entradaInicial && verificarEntrada && !entradaNaoConcluida
-        ? this.sessao.consultarEntrada()
-        : this.sessao.consultar();
-    return sessao.pipe(
+    return this.sessao.consultarRetorno(this.destino, entradaNaoConcluida).pipe(
       switchMap((autenticada) =>
         autenticada
           ? this.consultarLista().pipe(map((itens): EstadoLista => ({ tipo: 'pronta', itens })))

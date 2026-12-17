@@ -359,7 +359,7 @@ describe('Distribuição da Coleta', () => {
     conta('POST', 'envio').flush({}, { status: 401, statusText: 'Unauthorized' });
     await estabilizar();
     const entrada = pagina.querySelector('a');
-    expect(entrada?.getAttribute('href')).toBe('/api/sessao/entrar?destino=minhas-coletas');
+    expect(entrada?.getAttribute('href')).toBe('/entrar?destino=minhas-coletas');
     expect(document.activeElement).toBe(entrada);
     expect(pagina.querySelector('button, input')).toBeNull();
     expect(pagina.textContent).not.toMatch(/ana@example.test|2030-12-31/);
